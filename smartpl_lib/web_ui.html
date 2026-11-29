@@ -78,7 +78,27 @@ nav button.active { background: var(--accent); color: #fff; }
 .btn.danger:hover { border-color: var(--red); }
 .btn.sm { padding: 4px 8px; font-size: 0.78rem; }
 
-main { max-width: 1460px; margin: 0 auto; padding: 20px; }
+main { max-width: 1460px; margin: 0 auto; padding: 20px 20px 104px 20px; }
+.player-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 120;
+  background: var(--surface); border-top: 1px solid var(--border);
+  box-shadow: 0 -6px 24px rgba(0,0,0,0.35);
+  padding: 10px 18px; display: none; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.player-bar.open { display: flex; }
+.player-cover {
+  width: 48px; height: 48px; border-radius: 8px; background: var(--surface2);
+  border: 1px solid var(--border); overflow: hidden; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; font-size: 1.3rem; color: var(--accent);
+}
+.player-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.player-meta { min-width: 180px; max-width: 300px; overflow: hidden; }
+.player-title { font-weight: 700; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-sub { font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-controls { display: flex; align-items: center; gap: 6px; }
+.player-audio { flex: 1; min-width: 220px; height: 36px; }
+tr.playing td { background: color-mix(in srgb, var(--accent) 18%, var(--surface)) !important; }
+.play-btn { padding: 3px 7px; font-size: 0.78rem; min-width: 28px; }
 .tab { display: none; }
 .tab.active { display: block; }
 
@@ -288,6 +308,7 @@ tr:hover td { background: var(--surface2); }
         <table>
           <thead>
             <tr>
+              <th style="width:36px"></th>
               <th class="sortable" data-sort="artist">Artiste</th>
               <th class="sortable" data-sort="title">Titre</th>
               <th class="sortable" data-sort="album">Album</th>
@@ -428,6 +449,24 @@ tr:hover td { background: var(--surface2); }
 </div>
 <div class="toast" id="toast"></div>
 
+<div class="player-bar" id="playerBar">
+  <div class="player-cover" id="playerCover">♪</div>
+  <div class="player-meta">
+    <div class="player-title" id="playerTitle">—</div>
+    <div class="player-sub" id="playerSub">—</div>
+  </div>
+  <div class="player-controls">
+    <button class="btn sm" id="plPrevBtn" title="Morceau précédent">⏮</button>
+    <button class="btn sm primary" id="plPlayPauseBtn" title="Lecture / Pause">▶</button>
+    <button class="btn sm" id="plNextBtn" title="Morceau suivant">⏭</button>
+  </div>
+  <audio id="audioEl" class="player-audio" controls preload="metadata"></audio>
+  <div class="player-controls">
+    <button class="btn sm" id="plSimNowBtn" title="Titres similaires">Radio</button>
+    <button class="btn sm" id="plCloseBtn" title="Fermer le lecteur">✕</button>
+  </div>
+</div>
+
 <script>
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -465,8 +504,82 @@ const STATE = {
   playlists: [],
   selectedPlaylistId: null,
   exPage: 1, exSort: 'artist', exDir: 'asc',
+  exTracks: [],
+  plDetailTracks: [],
+  simTracks: [],
   lastGenerated: null,
+  queue: [],
+  queueIdx: -1,
 };
+
+// Audio Player Controller
+const audioEl = $('#audioEl');
+function playQueue(tracks, index = 0) {
+  if (!tracks || !tracks.length) return;
+  STATE.queue = tracks;
+  STATE.queueIdx = Math.max(0, Math.min(index, tracks.length - 1));
+  startCurrentTrack();
+}
+
+function startCurrentTrack() {
+  const t = STATE.queue[STATE.queueIdx];
+  if (!t) return;
+  $('#playerBar').classList.add('open');
+  $('#playerTitle').textContent = t.title || '(Sans titre)';
+  const keyTxt = t.key_name ? ` • ${t.key_name} (${t.camelot})` : '';
+  const bpmTxt = t.analyzed && t.bpm ? ` • ${t.bpm} BPM` : '';
+  const qPos = STATE.queue.length > 1 ? ` [${STATE.queueIdx + 1}/${STATE.queue.length}]` : '';
+  $('#playerSub').textContent = `${t.artist || '?'}${t.album ? ' — ' + t.album : ''}${bpmTxt}${keyTxt}${qPos}`;
+
+  const cov = $('#playerCover');
+  cov.innerHTML = '♪';
+  const img = new Image();
+  img.onload = () => { cov.innerHTML = ''; cov.appendChild(img); };
+  img.src = `/api/cover?path=${encodeURIComponent(t.path)}`;
+
+  audioEl.src = `/api/audio?path=${encodeURIComponent(t.path)}`;
+  audioEl.play().catch(() => {});
+  highlightPlayingRows();
+}
+
+function highlightPlayingRows() {
+  const cur = STATE.queue[STATE.queueIdx];
+  const curPath = cur ? cur.path : null;
+  $$('tr[data-path]').forEach(tr => tr.classList.toggle('playing', tr.dataset.path === curPath));
+}
+
+audioEl.addEventListener('play', () => { $('#plPlayPauseBtn').textContent = '⏸'; });
+audioEl.addEventListener('pause', () => { $('#plPlayPauseBtn').textContent = '▶'; });
+audioEl.addEventListener('ended', () => {
+  if (STATE.queueIdx + 1 < STATE.queue.length) {
+    STATE.queueIdx++;
+    startCurrentTrack();
+  }
+});
+$('#plPlayPauseBtn').addEventListener('click', () => {
+  if (!audioEl.src) return;
+  if (audioEl.paused) audioEl.play().catch(() => {});
+  else audioEl.pause();
+});
+$('#plPrevBtn').addEventListener('click', () => {
+  if (audioEl.currentTime > 3) { audioEl.currentTime = 0; return; }
+  if (STATE.queueIdx > 0) { STATE.queueIdx--; startCurrentTrack(); }
+});
+$('#plNextBtn').addEventListener('click', () => {
+  if (STATE.queueIdx + 1 < STATE.queue.length) { STATE.queueIdx++; startCurrentTrack(); }
+});
+$('#plSimNowBtn').addEventListener('click', () => {
+  const cur = STATE.queue[STATE.queueIdx];
+  if (cur) openSimilarModal(cur.path);
+});
+$('#plCloseBtn').addEventListener('click', () => {
+  audioEl.pause();
+  audioEl.removeAttribute('src');
+  audioEl.load();
+  STATE.queueIdx = -1;
+  $('#playerBar').classList.remove('open');
+  highlightPlayingRows();
+});
 
 // Navigation & Theme
 $$('nav button').forEach(btn => btn.addEventListener('click', () => {
@@ -717,7 +830,9 @@ async function openSimilarModal(path) {
   try {
     const data = await api(`/api/similar?path=${encodeURIComponent(path)}&limit=18`);
     const s = data.seed;
-    let rows = data.similar.map((t, i) => `<tr>
+    STATE.simTracks = [s, ...data.similar];
+    let rows = data.similar.map((t, i) => `<tr data-path="${esc(t.path)}">
+      <td><button class="btn sm play-btn" onclick="playQueue(STATE.simTracks, ${i+1})" title="Écouter">▶</button></td>
       <td class="num">${i+1}</td>
       <td><b>${esc(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
@@ -727,16 +842,20 @@ async function openSimilarModal(path) {
       <td class="num">${t.similarity}%</td>
     </tr>`).join('');
     $('#simModal').innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
         <h2 style="margin:0">Titres similaires à « ${esc(s.artist)} — ${esc(s.title)} »</h2>
-        <button class="btn sm" onclick="$('#simModalBg').classList.remove('open')">Fermer</button>
+        <div style="display:flex;gap:8px">
+          <button class="btn sm primary" onclick="playQueue(STATE.simTracks, 0)">▶ Écouter</button>
+          <button class="btn sm" onclick="$('#simModalBg').classList.remove('open')">Fermer</button>
+        </div>
       </div>
       <div style="font-size:0.83rem;color:var(--muted);margin-bottom:12px">
         ${esc(s.album)} (${s.year||'-'}) • ${esc(s.genre||'-')} • ${s.bpm} BPM • Énergie ${s.energy} • ${s.key_name||'-'} ${s.camelot?`(${s.camelot})`:''}
       </div>
       ${data.note ? `<div style="color:var(--amber)">${esc(data.note)}</div>` : `
-      <div class="scroll-x"><table><thead><tr><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Proximité</th></tr></thead><tbody>${rows}</tbody></table></div>`}
+      <div class="scroll-x"><table><thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Proximité</th></tr></thead><tbody>${rows}</tbody></table></div>`}
     `;
+    highlightPlayingRows();
   } catch (e) {
     $('#simModal').innerHTML = `<div style="color:var(--red)">${esc(e.message)}</div>`;
   }
@@ -841,7 +960,9 @@ async function loadTracks() {
     per_page: '50',
   });
   const data = await api('/api/tracks?' + qs.toString());
-  $('#exBody').innerHTML = data.tracks.map(t => `<tr>
+  STATE.exTracks = data.tracks;
+  $('#exBody').innerHTML = data.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
+    <td><button class="btn sm play-btn" onclick="playQueue(STATE.exTracks, ${i})" title="Écouter">▶</button></td>
     <td><b>${esc(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
     <td style="color:var(--muted)">${esc(t.album)}</td>
@@ -852,7 +973,8 @@ async function loadTracks() {
     <td>${t.analyzed ? `<span class="ener-meter"><span class="ener-bg"><span class="ener-fg" style="width:${(t.energy*100).toFixed(0)}%"></span></span>${t.energy.toFixed(2)}</span>` : '<span style="color:var(--muted)">-</span>'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
     <td>${t.analyzed ? `<button class="btn sm" onclick="openSimilarModal(${JSON.stringify(t.path)})">Radio</button>` : ''}</td>
-  </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
+  </tr>`).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
+  highlightPlayingRows();
 
   $('#exCount').textContent = `${data.total.toLocaleString('fr-FR')} titre(s) trouvé(s)`;
   $('#exPageInfo').textContent = `Page ${data.page} / ${data.pages}`;
@@ -909,7 +1031,9 @@ async function selectPlaylist(id) {
     onset_norm: Math.min(1, (globalSt.avg_onset || 0) / 5.5),
   } : null;
 
-  const rows = d.tracks.map((t, i) => `<tr>
+  STATE.plDetailTracks = d.tracks;
+  const rows = d.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
+    <td><button class="btn sm play-btn" onclick="playQueue(STATE.plDetailTracks, ${i})" title="Écouter à partir de cette piste">▶</button></td>
     <td class="num">${i+1}</td>
     <td><b>${esc(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
@@ -930,7 +1054,8 @@ async function selectPlaylist(id) {
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <a class="btn sm primary" href="/api/playlists/${p.id}/m3u8?relative=1" download>↓ M3U8 (relatif)</a>
+        <button class="btn sm primary" onclick="playQueue(STATE.plDetailTracks, 0)">▶ Lire la playlist</button>
+        <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=1" download>↓ M3U8 (relatif)</a>
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=0" download>↓ M3U8 (absolu)</a>
         <button class="btn sm" id="plRadioBtn">Créer similaire</button>
         <button class="btn sm danger" id="plDelBtn">Supprimer</button>
@@ -950,11 +1075,12 @@ async function selectPlaylist(id) {
       ${d.top_genres.map(g => `<span class="pill">${esc(g.genre)} : ${g.count}</span>`).join('')}
     </div>
     <div class="scroll-x"><table>
-      <thead><tr><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   `;
   renderRadar($('#plRadarBox'), d.radar, globalRadar);
+  highlightPlayingRows();
 
   $('#plRadioBtn').addEventListener('click', () => {
     $('#gMode').value = 'similar';
@@ -1031,7 +1157,8 @@ function renderGeneratedResult(res) {
     card.innerHTML = '<div style="color:var(--amber)">Aucun titre ne correspond à ces critères.</div>';
     return;
   }
-  const rows = res.tracks.map((t, i) => `<tr>
+  const rows = res.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
+    <td><button class="btn sm play-btn" onclick="playQueue(STATE.lastGenerated.tracks, ${i})" title="Écouter">▶</button></td>
     <td class="num">${i+1}</td>
     <td><b>${esc(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
@@ -1048,16 +1175,18 @@ function renderGeneratedResult(res) {
         <div style="font-size:0.83rem;color:var(--muted)">Moyenne : ${s.avg_bpm} BPM • Énergie ${s.avg_energy}</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn sm" onclick="playQueue(STATE.lastGenerated.tracks, 0)">▶ Écouter l'aperçu</button>
         <input type="text" id="gSaveName" placeholder="Nom de la playlist (ex. Patrick36)" value="Nouvelle playlist">
         <button class="btn primary" id="gSaveBtn">Enregistrer en base</button>
       </div>
     </div>
     <div style="margin-bottom:12px">${renderFlowChart(res.tracks)}</div>
     <div class="scroll-x"><table>
-      <thead><tr><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   `;
+  highlightPlayingRows();
   $('#gSaveBtn').addEventListener('click', async () => {
     const name = $('#gSaveName').value.trim();
     if (!name) return toast('Indiquez un nom de playlist.', true);

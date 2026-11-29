@@ -21,7 +21,7 @@ Générateur de playlists musicales intelligentes **100 % local** (sans aucune d
   - **Mode sur-mesure** (BPM, énergie, timbre, genre, décennie),
   - **Mixage intelligent** : limite max par artiste, anti-doublons consécutifs, enchaînement fluide (transitions douces BPM/énergie) ou montée/descente progressive.
 - **Export `.m3u8` (UTF-8)** avec chemins absolus ou relatifs (VLC, Navidrome, MPD, Jellyfin, autoradio…).
-- **Interface web locale (`smartpl web`)** : tableau de bord graphique (nuage de points BPM/énergie interactif, roue de Camelot, profil radar, histogrammes), explorateur des pistes, analyse des playlists (courbes BPM/énergie), et générateur visuel — 100 % hors-ligne sans aucune dépendance.
+- **Interface web locale (`smartpl web`)** : tableau de bord graphique (nuage de points BPM/énergie interactif, roue de Camelot, profil radar, histogrammes), explorateur des pistes, analyse des playlists (courbes BPM/énergie), **lecteur audio intégré avec pochettes** (streaming Range/seek, file d'attente, précédent/suivant), et générateur visuel — 100 % hors-ligne sans aucune dépendance.
 
 ## Utilisation
 

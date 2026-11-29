@@ -327,6 +327,35 @@ def main() -> None:
             m3u_dl = urllib.request.urlopen(f"{base_url}/api/playlists/{first_pid}/m3u8?relative=1").read().decode("utf-8")
             assert m3u_dl.startswith("#EXTM3U\n")
 
+            # Test audio streaming (200 + 206 Range), path security, and cover art
+            gm_path = by_title["Groove Machine"].path
+            audio_url = f"{base_url}/api/audio?path={urllib.request.quote(gm_path)}"
+            with urllib.request.urlopen(audio_url) as r_full:
+                assert r_full.status == 200 and r_full.headers["Content-Type"] == "audio/mpeg"
+                assert r_full.headers["Accept-Ranges"] == "bytes"
+                full_bytes = r_full.read()
+                assert len(full_bytes) == os.path.getsize(gm_path)
+
+            req_rng = urllib.request.Request(audio_url, headers={"Range": "bytes=0-1023"})
+            with urllib.request.urlopen(req_rng) as r_rng:
+                assert r_rng.status == 206 and r_rng.headers["Content-Range"].startswith("bytes 0-1023/")
+                assert len(r_rng.read()) == 1024
+
+            # Non-DB file must be rejected (404)
+            try:
+                urllib.request.urlopen(f"{base_url}/api/audio?path=/etc/passwd")
+                assert False, "Should have rejected non-library path"
+            except urllib.error.HTTPError as he:
+                assert he.code == 404
+
+            # Embed a JPEG cover on Groove Machine and verify /api/cover returns it
+            cov_jpg = os.path.join(tmp, "cov.jpg")
+            subprocess.run(["magick", "-size", "64x64", "xc:teal", cov_jpg], check=True)
+            subprocess.run(["eyeD3", f"--add-image={cov_jpg}:FRONT_COVER", gm_path], capture_output=True, check=True)
+            with urllib.request.urlopen(f"{base_url}/api/cover?path={urllib.request.quote(gm_path)}") as r_cov:
+                assert r_cov.status == 200 and r_cov.headers["Content-Type"] == "image/jpeg"
+                assert len(r_cov.read()) > 100
+
             req_gen = urllib.request.Request(
                 f"{base_url}/api/generate",
                 data=json.dumps({"mode": "mood", "mood": "energique", "goal_type": "count", "goal_value": 3, "max_artist": 1}).encode("utf-8"),

@@ -13,6 +13,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 
+from mutagen.id3 import ID3, ID3NoHeaderError
+
 from . import __version__
 from .analyzer import ANALYSIS_VERSION
 from .db import (
@@ -628,6 +630,25 @@ def _handle_generate(conn: sqlite3.Connection, body: Dict[str, Any]) -> Tuple[in
     }
 
 
+def _extract_cover_art(mp3_path: str) -> Optional[Tuple[str, bytes]]:
+    """Extract embedded APIC cover art (preferring FRONT_COVER type 3) from an MP3."""
+    try:
+        tags = ID3(mp3_path)
+    except (ID3NoHeaderError, OSError, Exception):
+        return None
+    apics = tags.getall("APIC")
+    if not apics:
+        return None
+    chosen = next((a for a in apics if getattr(a, "type", None) == 3), apics[0])
+    data = getattr(chosen, "data", None)
+    if not data:
+        return None
+    mime = getattr(chosen, "mime", None) or "image/jpeg"
+    if not mime.startswith("image/"):
+        mime = "image/jpeg"
+    return mime, bytes(data)
+
+
 def _render_m3u8_text(tracks: List[Track], base_dir: Optional[str] = None) -> str:
     lines = ["#EXTM3U"]
     for t in tracks:
@@ -679,6 +700,59 @@ def create_server(
             self.end_headers()
             self.wfile.write(data)
 
+        def _stream_audio_file(self, file_path: str) -> None:
+            try:
+                file_size = os.path.getsize(file_path)
+            except OSError:
+                self._send_json(404, {"error": "Fichier illisible"})
+                return
+
+            range_hdr = self.headers.get("Range")
+            start = 0
+            end = file_size - 1
+            status = 200
+
+            if range_hdr and range_hdr.startswith("bytes="):
+                m = re.match(r"bytes=(\d*)-(\d*)", range_hdr.strip())
+                if m:
+                    s_str, e_str = m.group(1), m.group(2)
+                    if s_str:
+                        start = int(s_str)
+                        end = int(e_str) if e_str else file_size - 1
+                    elif e_str:
+                        suffix = int(e_str)
+                        start = max(0, file_size - suffix)
+                        end = file_size - 1
+                    if start >= file_size or start > end:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{file_size}")
+                        self.end_headers()
+                        return
+                    end = min(end, file_size - 1)
+                    status = 206
+
+            length = end - start + 1
+            self.send_response(status)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(length))
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+            self.end_headers()
+
+            try:
+                with open(file_path, "rb") as fh:
+                    fh.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = fh.read(min(65536, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
         def _read_json_body(self) -> Optional[Dict[str, Any]]:
             length = int(self.headers.get("Content-Length", "0") or 0)
             if length <= 0 or length > 5_000_000:
@@ -718,6 +792,33 @@ def create_server(
                 if path == "/api/similar":
                     res = _query_similar(conn, qs)
                     self._send_json(400 if "error" in res else 200, res)
+                    return
+                if path == "/api/audio":
+                    track_path = (qs.get("path", [""])[0] or "").strip()
+                    if not track_path:
+                        self._send_json(400, {"error": "Paramètre path requis"})
+                        return
+                    row = conn.execute("SELECT path FROM tracks WHERE path = ?", (track_path,)).fetchone()
+                    if not row or not os.path.isfile(track_path):
+                        self._send_json(404, {"error": "Fichier audio introuvable"})
+                        return
+                    self._stream_audio_file(track_path)
+                    return
+                if path == "/api/cover":
+                    track_path = (qs.get("path", [""])[0] or "").strip()
+                    if not track_path:
+                        self._send_json(400, {"error": "Paramètre path requis"})
+                        return
+                    row = conn.execute("SELECT path FROM tracks WHERE path = ?", (track_path,)).fetchone()
+                    if not row or not os.path.isfile(track_path):
+                        self._send_json(404, {"error": "Pochette introuvable"})
+                        return
+                    art = _extract_cover_art(track_path)
+                    if not art:
+                        self._send_json(404, {"error": "Aucune pochette embarquée"})
+                        return
+                    mime, img_bytes = art
+                    self._send_bytes(200, mime, img_bytes, {"Cache-Control": "public, max-age=3600"})
                     return
                 if path == "/api/playlists":
                     pls = list_playlists(conn)
