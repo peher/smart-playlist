@@ -205,6 +205,18 @@ def main() -> None:
         assert reps_dir[0].matched == 2 and len(reps_dir[0].missing) == 1
         assert reps_dir[0].playlist is not None and reps_dir[0].playlist.name == "Mes Electro"
 
+        # Regression: alias mount (e.g. /oeuf/mp3 symlinked to /stock/mp3) MUST resolve to library_dir, not alias!
+        alias_mp3 = os.path.join(tmp, "alias_mount")
+        os.symlink(lib, alias_mp3)
+        alias_m3u = os.path.join(tmp, "alias.m3u")
+        with open(alias_m3u, "w", encoding="utf-8") as fh:
+            fh.write(f"{alias_mp3}/Daft Punk/Discovery/Daft Punk - 05 - Groove Machine.mp3\n")
+        rep_alias = import_m3u_file(conn, alias_m3u, library_dir=lib, name="Alias Test")
+        assert rep_alias.matched == 1 and rep_alias.unanalyzed == 0, rep_alias
+        _, alias_trs = get_playlist(conn, "Alias Test")
+        assert alias_trs[0].path.startswith(lib), f"Expected library_dir path, got {alias_trs[0].path}"
+        delete_playlist(conn, rep_alias.playlist.id)
+
         # 7. CLI subcommands (playlists, import, export, mood --save, similar --from-playlist, interactive)
         smartpl_bin = os.path.join(ROOT_DIR, "smartpl")
         base_cmd = [smartpl_bin, "--library", lib, "--db", db_path]

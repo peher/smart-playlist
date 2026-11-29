@@ -119,6 +119,13 @@ def _build_track_lookup(tracks: Sequence[Track]) -> Tuple[Dict[str, Track], Dict
     return by_exact, by_tail3, by_tail2, by_basename
 
 
+def _is_inside_dir(path: str, base_dir: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.abspath(path), os.path.abspath(base_dir)]) == os.path.abspath(base_dir)
+    except ValueError:
+        return False
+
+
 def _resolve_entry(
     raw_entry: str,
     m3u_dir: str,
@@ -133,19 +140,25 @@ def _resolve_entry(
     if not entry:
         return None
 
-    # 1. Direct filesystem candidates (absolute, relative to .m3u dir, relative to library_dir)
-    candidates: List[str] = []
-    if entry.startswith("/"):
-        candidates.append(os.path.normpath(entry))
-    else:
-        # Strip Windows drive letter (e.g. Z:/mp3/...) when checking relative/remapped paths
-        no_drive = re.sub(r"^[A-Za-z]:/+", "", entry)
-        candidates.append(os.path.normpath(os.path.join(m3u_dir, entry)))
-        candidates.append(os.path.normpath(os.path.join(library_dir, entry)))
-        if no_drive != entry:
-            candidates.append(os.path.normpath(os.path.join(library_dir, no_drive)))
+    abs_lib = os.path.abspath(library_dir)
 
-    for cand in candidates:
+    # 1. Direct candidates strictly inside library_dir (never prefer an alias mount like /oeuf/mp3 over /stock/mp3!)
+    lib_candidates: List[str] = []
+    if entry.startswith("/"):
+        norm_abs = os.path.normpath(entry)
+        if _is_inside_dir(norm_abs, abs_lib):
+            lib_candidates.append(norm_abs)
+    else:
+        no_drive = re.sub(r"^[A-Za-z]:/+", "", entry)
+        for cand in (
+            os.path.normpath(os.path.join(m3u_dir, entry)),
+            os.path.normpath(os.path.join(abs_lib, entry)),
+            os.path.normpath(os.path.join(abs_lib, no_drive)),
+        ):
+            if _is_inside_dir(cand, abs_lib) and cand not in lib_candidates:
+                lib_candidates.append(cand)
+
+    for cand in lib_candidates:
         if cand in by_exact:
             return by_exact[cand]
         if os.path.isfile(cand):
@@ -154,7 +167,7 @@ def _resolve_entry(
                 by_exact[os.path.normpath(tr.path)] = tr
                 return tr
 
-    # 2. Remapped mountpoint / Windows path fallback using trailing path segments in SQLite
+    # 2. Remapped mountpoint / alias / Windows path -> match against library_dir in SQLite or on disk
     stripped = re.sub(r"^[A-Za-z]:/+", "", entry).lstrip("/")
     parts = [p for p in stripped.split("/") if p and p != "."]
     if len(parts) >= 3:
@@ -166,16 +179,14 @@ def _resolve_entry(
         if k2 in by_tail2:
             return by_tail2[k2]
     if parts:
-        # Also try joining last 3 parts directly under library_dir on disk (even if not indexed yet)
         for k in (3, 2):
             if len(parts) >= k:
-                disk_cand = os.path.join(library_dir, *parts[-k:])
+                disk_cand = os.path.join(abs_lib, *parts[-k:])
                 if os.path.isfile(disk_cand):
                     tr = ensure_track_indexed(conn, disk_cand, library_dir=library_dir)
                     if tr is not None:
                         by_exact[os.path.normpath(tr.path)] = tr
                         return tr
-        # Unique basename match in SQLite
         matches = by_basename.get(normalize_search(parts[-1]), [])
         if len(matches) == 1:
             return matches[0]
@@ -196,7 +207,7 @@ def import_m3u_file(
 
     m3u_dir = os.path.dirname(abs_m3u)
     entries = parse_m3u_entries(abs_m3u)
-    all_tracks = load_tracks(conn, analyzed_only=False)
+    all_tracks = [t for t in load_tracks(conn, analyzed_only=False) if _is_inside_dir(t.path, library_dir)]
     by_exact, by_tail3, by_tail2, by_basename = _build_track_lookup(all_tracks)
 
     matched_tracks: List[Track] = []
