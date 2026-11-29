@@ -16,6 +16,7 @@ from .db import (
     DEFAULT_LIBRARY_DIR,
     SavedPlaylist,
     Track,
+    backup_db,
     delete_playlist,
     get_playlist,
     get_playlist_track_paths,
@@ -270,8 +271,9 @@ def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> Non
     pls = list_playlists(conn)
     print()
     print(bold("=== Statistiques de la bibliothèque ==="))
+    actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or db_path
     print(f"  Dossier source   : {library_dir}")
-    print(f"  Cache SQLite     : {db_path}")
+    print(f"  Base SQLite      : {actual_db}")
     print(f"  Titres indexés   : {st['total']} (analysés audio : {st['analyzed']}, v2 enrichi : {st['analyzed_v2']})")
     print(f"  Artistes / Albums: {st['artists']} artistes / {st['albums']} albums")
     print(f"  Durée totale     : {fmt_duration(st['total_duration'])}")
@@ -1071,6 +1073,7 @@ def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, w
         print("  5) Importer des playlists existantes (.m3u / .m3u8)")
         print("  6) Indexer / mettre à jour la bibliothèque")
         print("  7) Statistiques de la bibliothèque")
+        print("  8) Sauvegarder la base SQLite (backup)")
         print("  0) Quitter")
 
         choice = ask("Votre choix", "1")
@@ -1116,6 +1119,16 @@ def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, w
             )
         elif choice == "7":
             print_stats(conn, library_dir, db_path)
+        elif choice == "8":
+            today = datetime.date.today().isoformat()
+            default_bak = os.path.join(os.path.dirname(os.path.abspath(db_path)), f"library_backup_{today}.db")
+            dest = ask("Chemin ou dossier de sauvegarde (.db)", default_bak)
+            try:
+                written = backup_db(conn, dest)
+                size_b = os.path.getsize(written)
+                print(green(f"\nSauvegarde effectuée : {written} ({fmt_size_mb(size_b)})"))
+            except OSError as exc:
+                print(red(f"\nErreur de sauvegarde : {exc}"))
         elif choice in ("0", "q", "quit", "exit"):
             print("À bientôt !")
             return 0
@@ -1155,8 +1168,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_idx.add_argument("--limit", type=int, default=None, help="Limiter le nombre de fichiers analysés (utile pour tester)")
     p_idx.add_argument("--workers", type=int, default=argparse.SUPPRESS, help="Nombre de threads parallèles pour l'analyse audio")
 
-    sub.add_parser("status", help="Afficher les statistiques du cache SQLite")
+    sub.add_parser("status", help="Afficher les statistiques de la base SQLite")
     sub.add_parser("playlists", help="Lister les playlists enregistrées en base")
+
+    p_bak = sub.add_parser("backup", help="Créer une sauvegarde à chaud de la base SQLite (fichier ou dossier)")
+    p_bak.add_argument("destination", help="Fichier .db ou dossier de destination (ex. /stock/backups)")
 
     p_imp = sub.add_parser("import", help="Importer un fichier .m3u/.m3u8 ou un dossier de playlists en base")
     p_imp.add_argument("path", help="Fichier .m3u/.m3u8 ou dossier contenant des playlists")
@@ -1220,6 +1236,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
         if args.cmd == "playlists":
             print_saved_playlists(list_playlists(conn))
+            return 0
+        if args.cmd == "backup":
+            try:
+                written = backup_db(conn, args.destination)
+                size_b = os.path.getsize(written)
+                print(green(f"Sauvegarde effectuée : {written} ({fmt_size_mb(size_b)})"))
+            except OSError as exc:
+                print(red(f"Erreur de sauvegarde : {exc}"), file=sys.stderr)
+                return 1
             return 0
         if args.cmd == "import":
             try:

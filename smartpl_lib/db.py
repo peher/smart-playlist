@@ -6,8 +6,10 @@ import concurrent.futures
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 import unicodedata
 from dataclasses import dataclass
@@ -20,8 +22,13 @@ from mutagen.mp3 import MP3
 from .analyzer import ANALYSIS_VERSION, AudioFeatures, analyze_audio
 
 DEFAULT_LIBRARY_DIR = "/stock/mp3"
-DEFAULT_DB_PATH = os.path.join(
+LEGACY_DB_PATH = os.path.join(
     os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
+    "smart-playlist",
+    "library.db",
+)
+DEFAULT_DB_PATH = os.path.join(
+    os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")),
     "smart-playlist",
     "library.db",
 )
@@ -214,7 +221,47 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.commit()
 
 
+def _maybe_migrate_legacy_db(db_path: str, legacy_path: str = LEGACY_DB_PATH) -> str:
+    """Safely move legacy ~/.cache DB to ~/.local/share when not locked by an active scan."""
+    abs_target = os.path.abspath(db_path)
+    abs_legacy = os.path.abspath(legacy_path)
+    if abs_target == abs_legacy:
+        return db_path
+    if os.path.exists(abs_target) or not os.path.isfile(abs_legacy):
+        return db_path
+
+    # Checkpoint WAL exclusively so we never move a DB while another process is actively writing
+    try:
+        chk = sqlite3.connect(abs_legacy, timeout=0.5, isolation_level=None)
+        try:
+            chk.execute("BEGIN EXCLUSIVE")
+            chk.execute("COMMIT")
+            chk.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            chk.close()
+    except sqlite3.OperationalError:
+        print(
+            f"Note : {abs_legacy} est en cours d'utilisation ; migration vers {abs_target} reportée après le scan.",
+            file=sys.stderr,
+        )
+        return abs_legacy
+
+    os.makedirs(os.path.dirname(abs_target), exist_ok=True)
+    shutil.move(abs_legacy, abs_target)
+    for suffix in ("-wal", "-shm"):
+        side = abs_legacy + suffix
+        if os.path.exists(side):
+            try:
+                os.remove(side)
+            except OSError:
+                pass
+    print(f"Base SQLite migrée vers : {abs_target}", file=sys.stderr)
+    return abs_target
+
+
 def open_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
+    if os.path.abspath(db_path) == os.path.abspath(DEFAULT_DB_PATH):
+        db_path = _maybe_migrate_legacy_db(db_path)
     parent = os.path.dirname(os.path.abspath(db_path))
     os.makedirs(parent, exist_ok=True)
     conn = sqlite3.connect(db_path, timeout=30.0)
@@ -226,6 +273,31 @@ def open_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn.executescript(SCHEMA_SQL)
     _migrate_schema(conn)
     return conn
+
+
+def backup_db(conn: sqlite3.Connection, dest_path: str) -> str:
+    """Create a hot, consistent single-file SQLite backup (safe even onto a NAS mount)."""
+    abs_dest = os.path.abspath(os.path.expanduser(dest_path))
+    if os.path.isdir(abs_dest):
+        stamp = time.strftime("%Y-%m-%d_%H%M%S")
+        abs_dest = os.path.join(abs_dest, f"smart-playlist_{stamp}.db")
+    os.makedirs(os.path.dirname(abs_dest), exist_ok=True)
+
+    # Snapshot locally in /tmp first so SQLite never holds locks on a network NAS mount
+    tmp_dir = tempfile.mkdtemp(prefix="smartpl_bak_")
+    tmp_file = os.path.join(tmp_dir, "backup.db")
+    try:
+        dst_conn = sqlite3.connect(tmp_file)
+        try:
+            conn.backup(dst_conn)
+            dst_conn.execute("PRAGMA journal_mode=DELETE;")
+            dst_conn.commit()
+        finally:
+            dst_conn.close()
+        shutil.copy2(tmp_file, abs_dest)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    return abs_dest
 
 
 def _read_mp3_tags(path: str, library_dir: str) -> Tuple[str, str, str, str, Optional[int], float]:

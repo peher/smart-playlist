@@ -258,6 +258,25 @@ def main() -> None:
         r_pf = sync_library(conn, library_dir=lib, playlists_first=True, workers=2)
         assert get_stats(conn)["analyzed"] == 8, r_pf
 
+        # Test hot backup CLI and legacy DB migration
+        bak_dir = os.path.join(tmp, "backups")
+        os.makedirs(bak_dir, exist_ok=True)
+        p_bak = subprocess.run(base_cmd + ["backup", bak_dir], capture_output=True, text=True, check=True)
+        assert "Sauvegarde effectuée" in p_bak.stdout
+        bak_files = [f for f in os.listdir(bak_dir) if f.endswith(".db")]
+        assert len(bak_files) == 1
+        bak_conn = open_db(os.path.join(bak_dir, bak_files[0]))
+        assert get_stats(bak_conn)["total"] == 8 and len(list_playlists(bak_conn)) == 5
+        bak_conn.close()
+
+        from smartpl_lib.db import _maybe_migrate_legacy_db
+        mig_old = os.path.join(tmp, "old_cache", "library.db")
+        mig_new = os.path.join(tmp, "new_share", "library.db")
+        os.makedirs(os.path.dirname(mig_old), exist_ok=True)
+        shutil.copy2(os.path.join(bak_dir, bak_files[0]), mig_old)
+        res_path = _maybe_migrate_legacy_db(mig_new, legacy_path=mig_old)
+        assert res_path == os.path.abspath(mig_new) and os.path.isfile(mig_new) and not os.path.exists(mig_old)
+
         # Interactive smoke test (status + quit)
         p_int = subprocess.run(base_cmd, input="7\n0\n", capture_output=True, text=True, check=True)
         assert "Statistiques de la bibliothèque" in p_int.stdout

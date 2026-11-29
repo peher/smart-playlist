@@ -11,7 +11,7 @@ Générateur de playlists musicales intelligentes **100 % local** (sans aucune d
   - **Tonalité, mode majeur/mineur & code Camelot** (transitions harmoniques façon DJ + affinage émotionnel),
   - **Indice Vocal / Instrumental** (bande vocale + focus stéréo Mid/Side + modulation syllabique 3–6 Hz) et **indice Acoustique**,
   - Équilibre spectral **basses / médiums / aigus**, **énergie**, **brillance**, **groove**.
-- **Base SQLite locale** (`~/.cache/smart-playlist/library.db`) :
+- **Base SQLite locale persistante** (`~/.local/share/smart-playlist/library.db`, avec migration automatique depuis `~/.cache/smart-playlist/library.db` et commande `smartpl backup`) :
   - Indexation incrémentale de `/stock/mp3` (ne ré-analyse jamais les fichiers inchangés, interruptible proprement avec `Ctrl+C`),
   - **Stockage des playlists en base** (avec leurs critères de génération pour pouvoir les consulter, renommer, ré-exporter ou rafraîchir après l'ajout de nouveaux CDs),
   - **Import de playlists existantes (`.m3u` / `.m3u8`)** — fichier seul ou dossier entier, avec résolution tolérante des chemins (relatifs, absolus, Windows `\`, `file://`, UTF-8/Latin-1, point de montage différent).
@@ -44,4 +44,7 @@ smartpl export "Mes classiques" -o /stock/mp3/playlists/classiques.m3u8 --relati
 # Générer directement en ligne de commande (durée, nombre de titres ou taille en Mo, sans doublons)
 smartpl mood calme --save "Détente" -o calme.m3u8 --minutes 45 --exclude-used --relative
 smartpl similar --from-all-playlists --exclude-used --mb 700 --save "Patrick36" -o Patrick36.m3u8
+
+# Sauvegarder la base SQLite à chaud (ex. vers le NAS)
+smartpl backup /stock/backups/
 ```
