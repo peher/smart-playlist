@@ -188,6 +188,10 @@ def main() -> None:
 
         p_list = subprocess.run(base_cmd + ["playlists"], capture_output=True, text=True, check=True)
         assert "Mes Electro" in p_list.stdout and "Import Relatif" in p_list.stdout
+        assert "Taille" in p_list.stdout and " Mo" in p_list.stdout
+
+        p_stat = subprocess.run(base_cmd + ["status"], capture_output=True, text=True, check=True)
+        assert "Taille totale" in p_stat.stdout and "Mes Electro" in p_stat.stdout and " Mo" in p_stat.stdout
 
         reexp = os.path.join(tmp, "reexport.m3u8")
         subprocess.run(base_cmd + ["export", "Mes Electro", "-o", reexp, "--relative"], capture_output=True, text=True, check=True)

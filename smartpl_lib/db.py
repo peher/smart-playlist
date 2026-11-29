@@ -40,6 +40,7 @@ class Track:
     year: Optional[int]
     duration: float
     mtime: float
+    size: int
     analyzed: bool
     bpm: float
     beat_clarity: float
@@ -70,6 +71,7 @@ class SavedPlaylist:
     updated_at: float
     track_count: int = 0
     total_duration: float = 0.0
+    total_size: int = 0
 
 
 SCHEMA_SQL = """
@@ -279,6 +281,7 @@ def _row_to_track(row: sqlite3.Row) -> Track:
         year=row["year"],
         duration=row["duration"],
         mtime=row["mtime"],
+        size=row["size"],
         analyzed=bool(row["analyzed"]),
         bpm=row["bpm"],
         beat_clarity=row["beat_clarity"],
@@ -314,6 +317,7 @@ def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
             COUNT(DISTINCT artist) AS artists,
             COUNT(DISTINCT album) AS albums,
             COALESCE(SUM(duration), 0) AS total_duration,
+            COALESCE(SUM(size), 0) AS total_size,
             AVG(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS avg_bpm,
             AVG(CASE WHEN analyzed = 1 THEN energy END) AS avg_energy
         FROM tracks
@@ -337,6 +341,7 @@ def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
         "albums": row["albums"] or 0,
         "playlists": pl_count,
         "total_duration": row["total_duration"] or 0.0,
+        "total_size": row["total_size"] or 0,
         "avg_bpm": round(row["avg_bpm"], 1) if row["avg_bpm"] else 0.0,
         "avg_energy": round(row["avg_energy"], 2) if row["avg_energy"] else 0.0,
         "top_genres": [(r["genre"], r["cnt"]) for r in top_genres],
@@ -360,6 +365,7 @@ def _row_to_playlist(row: sqlite3.Row) -> SavedPlaylist:
         updated_at=row["updated_at"],
         track_count=row["track_count"] if "track_count" in row.keys() else 0,
         total_duration=row["total_duration"] if "total_duration" in row.keys() else 0.0,
+        total_size=row["total_size"] if "total_size" in row.keys() else 0,
     )
 
 
@@ -421,7 +427,8 @@ def list_playlists(conn: sqlite3.Connection) -> List[SavedPlaylist]:
         """
         SELECT p.*,
                COUNT(pt.track_path) AS track_count,
-               COALESCE(SUM(t.duration), 0.0) AS total_duration
+               COALESCE(SUM(t.duration), 0.0) AS total_duration,
+               COALESCE(SUM(t.size), 0) AS total_size
         FROM playlists p
         LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
         LEFT JOIN tracks t ON t.path = pt.track_path
@@ -438,7 +445,8 @@ def get_playlist(conn: sqlite3.Connection, name_or_id: str | int) -> Tuple[Optio
             """
             SELECT p.*,
                    COUNT(pt.track_path) AS track_count,
-                   COALESCE(SUM(t.duration), 0.0) AS total_duration
+                   COALESCE(SUM(t.duration), 0.0) AS total_duration,
+                   COALESCE(SUM(t.size), 0) AS total_size
             FROM playlists p
             LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
             LEFT JOIN tracks t ON t.path = pt.track_path
@@ -452,7 +460,8 @@ def get_playlist(conn: sqlite3.Connection, name_or_id: str | int) -> Tuple[Optio
             """
             SELECT p.*,
                    COUNT(pt.track_path) AS track_count,
-                   COALESCE(SUM(t.duration), 0.0) AS total_duration
+                   COALESCE(SUM(t.duration), 0.0) AS total_duration,
+                   COALESCE(SUM(t.size), 0) AS total_size
             FROM playlists p
             LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
             LEFT JOIN tracks t ON t.path = pt.track_path

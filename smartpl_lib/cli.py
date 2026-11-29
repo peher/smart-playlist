@@ -85,6 +85,11 @@ def fmt_date(ts: float) -> str:
     return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
 
 
+def fmt_size_mb(size_bytes: int | float) -> str:
+    mb = max(0.0, float(size_bytes)) / (1024.0 * 1024.0)
+    return f"{mb:.1f} Mo"
+
+
 def energy_bar(val: float, width: int = 5) -> str:
     filled = max(0, min(width, int(round(val * width))))
     return "█" * filled + "░" * (width - filled)
@@ -241,6 +246,7 @@ def run_index(
 
 def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> None:
     st = get_stats(conn)
+    pls = list_playlists(conn)
     print()
     print(bold("=== Statistiques de la bibliothèque ==="))
     print(f"  Dossier source   : {library_dir}")
@@ -249,9 +255,17 @@ def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> Non
     print(f"  Artistes / Albums: {st['artists']} artistes / {st['albums']} albums")
     print(f"  Playlists en base: {st['playlists']}")
     print(f"  Durée totale     : {fmt_duration(st['total_duration'])}")
+    print(f"  Taille totale    : {fmt_size_mb(st['total_size'])}")
     if st["analyzed"]:
         print(f"  BPM moyen        : {st['avg_bpm']} BPM")
         print(f"  Énergie moyenne  : {st['avg_energy']} ({energy_bar(st['avg_energy'])})")
+    if pls:
+        print("  Playlists :")
+        for pl in pls:
+            print(
+                f"    - {pl.name:24} ({pl.track_count} titres, "
+                f"{fmt_duration(pl.total_duration)}, {fmt_size_mb(pl.total_size)})"
+            )
     if st["top_genres"]:
         print("  Genres principaux:")
         for g, cnt in st["top_genres"]:
@@ -261,7 +275,8 @@ def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> Non
 def print_playlist_table(tracks: Sequence[Track], title: str) -> None:
     print()
     total_dur = sum(t.duration for t in tracks)
-    print(bold(f"=== {title} ({len(tracks)} titres — {fmt_duration(total_dur)}) ==="))
+    total_size = sum(t.size for t in tracks)
+    print(bold(f"=== {title} ({len(tracks)} titres — {fmt_duration(total_dur)} — {fmt_size_mb(total_size)}) ==="))
     header = f"{'#':>3}  {'Artiste':22}  {'Titre':28}  {'Genre':15}  {'BPM':>5}  {'Énerg':5}  {'Durée':>5}"
     print(cyan(header))
     print(dim("-" * len(header)))
@@ -280,13 +295,13 @@ def print_saved_playlists(playlists: Sequence[SavedPlaylist]) -> None:
         print(yellow("Aucune playlist enregistrée en base pour le moment."))
         return
     print(bold(f"=== Mes playlists en base ({len(playlists)}) ==="))
-    header = f"{'#':>3}  {'Nom':28}  {'Type':10}  {'Titres':>6}  {'Durée':>8}  {'Mise à jour':16}"
+    header = f"{'#':>3}  {'Nom':28}  {'Type':10}  {'Titres':>6}  {'Durée':>8}  {'Taille':>10}  {'Mise à jour':16}"
     print(cyan(header))
     print(dim("-" * len(header)))
     for i, pl in enumerate(playlists, 1):
         print(
             f"{i:>3}  {trunc(pl.name, 28):28}  {pl.kind:10}  {pl.track_count:>6}  "
-            f"{fmt_duration(pl.total_duration):>8}  {fmt_date(pl.updated_at):16}"
+            f"{fmt_duration(pl.total_duration):>8}  {fmt_size_mb(pl.total_size):>10}  {fmt_date(pl.updated_at):16}"
         )
 
 
