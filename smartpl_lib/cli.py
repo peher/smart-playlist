@@ -259,6 +259,12 @@ def run_index(
             print(yellow(f"  ... et {len(bad_paths) - 10} autre(s)."))
 
 
+def _pct_bar(count: int, total: int, width: int = 16) -> str:
+    ratio = (count / total) if total > 0 else 0.0
+    filled = max(0, min(width, int(round(ratio * width))))
+    return f"{'█' * filled}{'░' * (width - filled)} {ratio * 100:4.1f}% ({count})"
+
+
 def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> None:
     st = get_stats(conn)
     pls = list_playlists(conn)
@@ -268,27 +274,79 @@ def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> Non
     print(f"  Cache SQLite     : {db_path}")
     print(f"  Titres indexés   : {st['total']} (analysés audio : {st['analyzed']}, v2 enrichi : {st['analyzed_v2']})")
     print(f"  Artistes / Albums: {st['artists']} artistes / {st['albums']} albums")
-    print(f"  Playlists en base: {st['playlists']}")
     print(f"  Durée totale     : {fmt_duration(st['total_duration'])}")
     print(f"  Taille totale    : {fmt_size_mb(st['total_size'])}")
+
     if st["analyzed"]:
-        print(f"  BPM moyen        : {st['avg_bpm']} BPM")
-        print(f"  Énergie moyenne  : {st['avg_energy']} ({energy_bar(st['avg_energy'])})")
+        print()
+        print(bold("=== Profil acoustique moyen ==="))
+        bpm_range = f" (min {st['min_bpm']:.0f} / max {st['max_bpm']:.0f})" if st["max_bpm"] > 0 else ""
+        print(f"  Tempo (BPM)      : {st['avg_bpm']:.1f} BPM{bpm_range}")
+        print(f"  Énergie          : {st['avg_energy']:.2f} {energy_bar(st['avg_energy'])}")
+        print(f"  Brillance        : {st['avg_brightness']:.2f} {energy_bar(st['avg_brightness'])}")
+        print(f"  Groove           : {st['avg_groove']:.2f} {energy_bar(st['avg_groove'])}")
+        print(f"  Loudness / Dyn.  : {st['avg_lufs']:.1f} LUFS  |  LRA {st['avg_lra']:.1f} LU")
+        print(
+            f"  Spectre          : Basses {st['avg_bass'] * 100:4.1f}%  |  "
+            f"Médiums {st['avg_mid'] * 100:4.1f}%  |  Aigus {st['avg_treble'] * 100:4.1f}%"
+        )
+        if st["analyzed_v2"]:
+            print(
+                f"  Texture (v2)     : Acoustique {st['avg_acoustic']:.2f} {energy_bar(st['avg_acoustic'])}  |  "
+                f"Vocal {st['avg_vocal']:.2f} {energy_bar(st['avg_vocal'])}"
+            )
+            print(
+                f"  Dynamique (v2)   : Crête {st['avg_crest']:.1f} dB  |  "
+                f"Densité {st['avg_onset']:.2f} att./s  |  Variance {st['avg_dyn_var']:.2f}"
+            )
+
+        n_an = st["analyzed"]
+        c_calm, c_mid_e, c_high_e = st["energy_dist"]
+        print()
+        print(bold("=== Répartition par énergie & tempo ==="))
+        print(f"  Calme (<0.35)    : {_pct_bar(c_calm, n_an)}")
+        print(f"  Modéré (0.35-65) : {_pct_bar(c_mid_e, n_an)}")
+        print(f"  Énergique (>0.65): {_pct_bar(c_high_e, n_an)}")
+        c_slow, c_mid_b, c_fast = st["bpm_dist"]
+        n_bpm = c_slow + c_mid_b + c_fast
+        if n_bpm > 0:
+            print(f"  Lent (<95 BPM)   : {_pct_bar(c_slow, n_bpm)}")
+            print(f"  Moyen (95-125)   : {_pct_bar(c_mid_b, n_bpm)}")
+            print(f"  Rapide (>125 BPM): {_pct_bar(c_fast, n_bpm)}")
+
+        c_maj, c_min = st["mode_dist"]
+        n_mode = c_maj + c_min
+        if n_mode > 0:
+            print()
+            print(bold("=== Tonalités & modes (v2) ==="))
+            print(f"  Majeur           : {_pct_bar(c_maj, n_mode)}")
+            print(f"  Mineur           : {_pct_bar(c_min, n_mode)}")
+            if st["top_keys"]:
+                top_k_str = ", ".join(f"{kn} ({cam}): {cnt}" for kn, cam, cnt in st["top_keys"])
+                print(f"  Top tonalités    : {top_k_str}")
+
     if pls:
-        print("  Playlists :")
-        for pl in pls:
+        tot_pl_tracks = sum(p.track_count for p in pls)
+        tot_pl_size = sum(p.total_size for p in pls)
+        print()
+        print(bold(f"=== Playlists en base ({len(pls)} — {tot_pl_tracks} titres, {fmt_size_mb(tot_pl_size)}) ==="))
+        for pl in pls[:10]:
             audio_info = ""
             if pl.analyzed_count > 0:
                 bpm_txt = f"{pl.avg_bpm:.0f} BPM" if pl.avg_bpm > 0 else "- BPM"
                 audio_info = f", {bpm_txt}, énerg {pl.avg_energy:.2f} {energy_bar(pl.avg_energy)}"
             print(
-                f"    - {pl.name:24} ({pl.track_count} titres, "
+                f"  - {pl.name:24} ({pl.track_count} titres, "
                 f"{fmt_duration(pl.total_duration)}, {fmt_size_mb(pl.total_size)}{audio_info})"
             )
+        if len(pls) > 10:
+            print(dim(f"  ... et {len(pls) - 10} autre(s) — lancez « smartpl playlists » pour la liste complète."))
+
     if st["top_genres"]:
-        print("  Genres principaux:")
+        print()
+        print(bold("=== Genres principaux ==="))
         for g, cnt in st["top_genres"]:
-            print(f"    - {g:24} ({cnt} titres)")
+            print(f"  - {g:24} ({cnt} titres)")
 
 
 def print_playlist_table(tracks: Sequence[Track], title: str) -> None:

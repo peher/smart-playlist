@@ -217,6 +217,9 @@ def main() -> None:
         p_stat = subprocess.run(base_cmd + ["status"], capture_output=True, text=True, check=True)
         assert "Taille totale" in p_stat.stdout and "Mes Electro" in p_stat.stdout and " Mo" in p_stat.stdout
         assert "BPM, énerg" in p_stat.stdout
+        assert "Profil acoustique moyen" in p_stat.stdout
+        assert "Répartition par énergie & tempo" in p_stat.stdout
+        assert "Tonalités & modes (v2)" in p_stat.stdout
 
         reexp = os.path.join(tmp, "reexport.m3u8")
         subprocess.run(base_cmd + ["export", "Mes Electro", "-o", reexp, "--relative"], capture_output=True, text=True, check=True)

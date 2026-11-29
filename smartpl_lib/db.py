@@ -381,7 +381,7 @@ def load_tracks(conn: sqlite3.Connection, analyzed_only: bool = True) -> List[Tr
     return [_row_to_track(r) for r in rows]
 
 
-def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
+def get_stats(conn: sqlite3.Connection) -> Dict[str, Any]:
     row = conn.execute(
         """
         SELECT
@@ -393,10 +393,32 @@ def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
             COALESCE(SUM(duration), 0) AS total_duration,
             COALESCE(SUM(size), 0) AS total_size,
             AVG(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS avg_bpm,
-            AVG(CASE WHEN analyzed = 1 THEN energy END) AS avg_energy
+            MIN(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS min_bpm,
+            MAX(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS max_bpm,
+            AVG(CASE WHEN analyzed = 1 THEN energy END) AS avg_energy,
+            AVG(CASE WHEN analyzed = 1 THEN brightness END) AS avg_brightness,
+            AVG(CASE WHEN analyzed = 1 THEN groove END) AS avg_groove,
+            AVG(CASE WHEN analyzed = 1 THEN lufs END) AS avg_lufs,
+            AVG(CASE WHEN analyzed = 1 THEN lra END) AS avg_lra,
+            AVG(CASE WHEN analyzed = 1 THEN bass_ratio END) AS avg_bass,
+            AVG(CASE WHEN analyzed = 1 THEN mid_ratio END) AS avg_mid,
+            AVG(CASE WHEN analyzed = 1 THEN treble_ratio END) AS avg_treble,
+            AVG(CASE WHEN analyzed = 1 AND analysis_version >= ? THEN onset_density END) AS avg_onset,
+            AVG(CASE WHEN analyzed = 1 AND analysis_version >= ? THEN crest_factor END) AS avg_crest,
+            AVG(CASE WHEN analyzed = 1 AND analysis_version >= ? THEN acousticness END) AS avg_acoustic,
+            AVG(CASE WHEN analyzed = 1 AND analysis_version >= ? THEN vocalness END) AS avg_vocal,
+            AVG(CASE WHEN analyzed = 1 AND analysis_version >= ? THEN dynamic_variance END) AS avg_dyn_var,
+            SUM(CASE WHEN analyzed = 1 AND energy < 0.35 THEN 1 ELSE 0 END) AS cnt_calm,
+            SUM(CASE WHEN analyzed = 1 AND energy >= 0.35 AND energy <= 0.65 THEN 1 ELSE 0 END) AS cnt_mid_e,
+            SUM(CASE WHEN analyzed = 1 AND energy > 0.65 THEN 1 ELSE 0 END) AS cnt_high_e,
+            SUM(CASE WHEN analyzed = 1 AND bpm > 0 AND bpm < 95 THEN 1 ELSE 0 END) AS cnt_slow,
+            SUM(CASE WHEN analyzed = 1 AND bpm >= 95 AND bpm <= 125 THEN 1 ELSE 0 END) AS cnt_mid_bpm,
+            SUM(CASE WHEN analyzed = 1 AND bpm > 125 THEN 1 ELSE 0 END) AS cnt_fast,
+            SUM(CASE WHEN analyzed = 1 AND analysis_version >= ? AND key_mode = 'major' THEN 1 ELSE 0 END) AS cnt_major,
+            SUM(CASE WHEN analyzed = 1 AND analysis_version >= ? AND key_mode = 'minor' THEN 1 ELSE 0 END) AS cnt_minor
         FROM tracks
         """,
-        (ANALYSIS_VERSION,),
+        (ANALYSIS_VERSION,) * 8,
     ).fetchone()
     top_genres = conn.execute(
         """
@@ -408,7 +430,22 @@ def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
         LIMIT 12
         """
     ).fetchall()
+    top_keys = conn.execute(
+        """
+        SELECT key_name, camelot, COUNT(*) AS cnt
+        FROM tracks
+        WHERE analyzed = 1 AND analysis_version >= ? AND key_name != ''
+        GROUP BY key_name, camelot
+        ORDER BY cnt DESC, key_name ASC
+        LIMIT 6
+        """,
+        (ANALYSIS_VERSION,),
+    ).fetchall()
     pl_count = conn.execute("SELECT COUNT(*) AS cnt FROM playlists").fetchone()["cnt"] or 0
+
+    def _r(val: Any, ndigits: int = 2) -> float:
+        return round(float(val), ndigits) if val is not None else 0.0
+
     return {
         "total": row["total"] or 0,
         "analyzed": row["analyzed"] or 0,
@@ -418,8 +455,26 @@ def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
         "playlists": pl_count,
         "total_duration": row["total_duration"] or 0.0,
         "total_size": row["total_size"] or 0,
-        "avg_bpm": round(row["avg_bpm"], 1) if row["avg_bpm"] else 0.0,
-        "avg_energy": round(row["avg_energy"], 2) if row["avg_energy"] else 0.0,
+        "avg_bpm": _r(row["avg_bpm"], 1),
+        "min_bpm": _r(row["min_bpm"], 1),
+        "max_bpm": _r(row["max_bpm"], 1),
+        "avg_energy": _r(row["avg_energy"], 2),
+        "avg_brightness": _r(row["avg_brightness"], 2),
+        "avg_groove": _r(row["avg_groove"], 2),
+        "avg_lufs": _r(row["avg_lufs"], 1),
+        "avg_lra": _r(row["avg_lra"], 1),
+        "avg_bass": _r(row["avg_bass"], 3),
+        "avg_mid": _r(row["avg_mid"], 3),
+        "avg_treble": _r(row["avg_treble"], 3),
+        "avg_onset": _r(row["avg_onset"], 2),
+        "avg_crest": _r(row["avg_crest"], 1),
+        "avg_acoustic": _r(row["avg_acoustic"], 2),
+        "avg_vocal": _r(row["avg_vocal"], 2),
+        "avg_dyn_var": _r(row["avg_dyn_var"], 2),
+        "energy_dist": (row["cnt_calm"] or 0, row["cnt_mid_e"] or 0, row["cnt_high_e"] or 0),
+        "bpm_dist": (row["cnt_slow"] or 0, row["cnt_mid_bpm"] or 0, row["cnt_fast"] or 0),
+        "mode_dist": (row["cnt_major"] or 0, row["cnt_minor"] or 0),
+        "top_keys": [(r["key_name"], r["camelot"], r["cnt"]) for r in top_keys],
         "top_genres": [(r["genre"], r["cnt"]) for r in top_genres],
     }
 
