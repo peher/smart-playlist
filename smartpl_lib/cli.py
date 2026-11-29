@@ -203,10 +203,12 @@ def run_index(
     library_dir: str,
     workers: Optional[int] = None,
     tags_only: bool = False,
+    upgrade: bool = False,
     limit: Optional[int] = None,
 ) -> None:
     print()
-    print(bold(f"Indexation incrémentale de : {library_dir}"))
+    label = "Indexation + mise à niveau audio v2 de" if upgrade else "Indexation incrémentale de"
+    print(bold(f"{label} : {library_dir}"))
     print(dim("(Vous pouvez interrompre avec Ctrl+C à tout moment ; la progression est sauvegardée.)"))
     try:
         res = sync_library(
@@ -214,6 +216,7 @@ def run_index(
             library_dir=library_dir,
             workers=workers,
             tags_only=tags_only,
+            upgrade=upgrade,
             limit=limit,
             progress_cb=print_progress,
         )
@@ -251,7 +254,7 @@ def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> Non
     print(bold("=== Statistiques de la bibliothèque ==="))
     print(f"  Dossier source   : {library_dir}")
     print(f"  Cache SQLite     : {db_path}")
-    print(f"  Titres indexés   : {st['total']} (analysés audio : {st['analyzed']})")
+    print(f"  Titres indexés   : {st['total']} (analysés audio : {st['analyzed']}, v2 enrichi : {st['analyzed_v2']})")
     print(f"  Artistes / Albums: {st['artists']} artistes / {st['albums']} albums")
     print(f"  Playlists en base: {st['playlists']}")
     print(f"  Durée totale     : {fmt_duration(st['total_duration'])}")
@@ -289,15 +292,21 @@ def print_playlist_table(tracks: Sequence[Track], title: str) -> None:
         avg_e = sum(t.energy for t in analyzed) / len(analyzed)
         summary_parts.append(f"énerg {avg_e:.2f} {energy_bar(avg_e)}")
     print(bold(f"=== {title} ({' — '.join(summary_parts)}) ==="))
-    header = f"{'#':>3}  {'Artiste':22}  {'Titre':28}  {'Genre':15}  {'BPM':>5}  {'Énerg':5}  {'Durée':>5}"
+    header = f"{'#':>3}  {'Artiste':20}  {'Titre':26}  {'Genre':13}  {'BPM':>5}  {'Tonalité':10}  {'Énerg':5}  {'Durée':>5}"
     print(cyan(header))
     print(dim("-" * len(header)))
     for i, t in enumerate(tracks, 1):
         bpm_s = f"{t.bpm:5.0f}" if t.analyzed and t.bpm > 0 else "   - "
         ener_s = energy_bar(t.energy) if t.analyzed else "  -  "
+        if t.analyzed and t.key_name and t.camelot:
+            key_s = f"{t.key_name} ({t.camelot})"
+        elif t.analyzed and t.key_name:
+            key_s = t.key_name
+        else:
+            key_s = "-"
         print(
-            f"{i:>3}  {trunc(t.artist or '?', 22):22}  {trunc(t.title or '?', 28):28}  "
-            f"{trunc(t.genre or '-', 15):15}  {bpm_s}  {ener_s}  {fmt_duration(t.duration):>5}"
+            f"{i:>3}  {trunc(t.artist or '?', 20):20}  {trunc(t.title or '?', 26):26}  "
+            f"{trunc(t.genre or '-', 13):13}  {bpm_s}  {trunc(key_s, 10):10}  {ener_s}  {fmt_duration(t.duration):>5}"
         )
 
 
@@ -466,6 +475,11 @@ def regenerate_from_saved(
             energy_max=p.get("energy_max"),
             brightness_min=p.get("brightness_min"),
             brightness_max=p.get("brightness_max"),
+            vocal_min=p.get("vocal_min"),
+            vocal_max=p.get("vocal_max"),
+            acoustic_min=p.get("acoustic_min"),
+            acoustic_max=p.get("acoustic_max"),
+            key_mode=p.get("key_mode"),
             genres=p.get("genres"),
             year_min=p.get("year_min"),
             year_max=p.get("year_max"),
@@ -661,6 +675,17 @@ def flow_custom(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: 
     b_map = {"1": (0.0, 0.35), "2": (0.28, 0.65), "3": (0.55, 1.0)}
     b_min, b_max = b_map.get(b_choice, (None, None))
 
+    v_choice = ask("Voix : (1) Plutôt instrumental  (2) Plutôt vocal  (Entrée = tous)", "")
+    v_map = {"1": (0.0, 0.42), "2": (0.50, 1.0)}
+    v_min, v_max = v_map.get(v_choice, (None, None))
+
+    a_choice = ask("Texture : (1) Acoustique/organique  (2) Électronique/compressé  (Entrée = tous)", "")
+    a_map = {"1": (0.52, 1.0), "2": (0.0, 0.48)}
+    a_min, a_max = a_map.get(a_choice, (None, None))
+
+    m_choice = ask("Mode tonal : (1) Majeur  (2) Mineur  (Entrée = tous)", "")
+    key_mode = {"1": "major", "2": "minor"}.get(m_choice)
+
     genres_raw = ask("Genre(s) (séparés par virgule)", "")
     genres = [g.strip() for g in genres_raw.split(",") if g.strip()] or None
     years_raw = ask("Années (ex. 1980-1989 ou 2000-)", "")
@@ -675,6 +700,11 @@ def flow_custom(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: 
         energy_max=e_max,
         brightness_min=b_min,
         brightness_max=b_max,
+        vocal_min=v_min,
+        vocal_max=v_max,
+        acoustic_min=a_min,
+        acoustic_max=a_max,
+        key_mode=key_mode,
         genres=genres,
         year_min=y_min,
         year_max=y_max,
@@ -686,6 +716,11 @@ def flow_custom(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: 
         "energy_max": e_max,
         "brightness_min": b_min,
         "brightness_max": b_max,
+        "vocal_min": v_min,
+        "vocal_max": v_max,
+        "acoustic_min": a_min,
+        "acoustic_max": a_max,
+        "key_mode": key_mode,
         "genres": genres,
         "year_min": y_min,
         "year_max": y_max,
@@ -936,7 +971,14 @@ def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, w
         elif choice == "5":
             flow_import(conn, library_dir)
         elif choice == "6":
-            run_index(conn, library_dir, workers=workers)
+            upgrade = False
+            if st["analyzed"] > st["analyzed_v2"]:
+                upgrade = ask_yes_no(
+                    f"Mettre aussi à niveau vers l'analyse v2 (MFCC, tonalité, voix…) "
+                    f"les {st['analyzed'] - st['analyzed_v2']} titres déjà en v1 ?",
+                    default=False,
+                )
+            run_index(conn, library_dir, workers=workers, upgrade=upgrade)
         elif choice == "7":
             print_stats(conn, library_dir, db_path)
         elif choice in ("0", "q", "quit", "exit"):
@@ -972,6 +1014,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_idx = sub.add_parser("index", help="Indexer/mettre à jour la bibliothèque dans SQLite")
     p_idx.add_argument("--tags-only", action="store_true", help="Lire uniquement les tags ID3 sans analyse audio")
+    p_idx.add_argument("--upgrade", action="store_true", help="Ré-analyser les anciens titres v1 vers l'analyse enrichie v2 (MFCC, tonalité, voix…)")
     p_idx.add_argument("--limit", type=int, default=None, help="Limiter le nombre de fichiers analysés (utile pour tester)")
     p_idx.add_argument("--workers", type=int, default=argparse.SUPPRESS, help="Nombre de threads parallèles pour l'analyse audio")
 
@@ -1019,7 +1062,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.cmd is None:
             return interactive_loop(conn, args.library, args.db, args.workers)
         if args.cmd == "index":
-            run_index(conn, args.library, workers=args.workers, tags_only=args.tags_only, limit=args.limit)
+            run_index(
+                conn,
+                args.library,
+                workers=args.workers,
+                tags_only=args.tags_only,
+                upgrade=args.upgrade,
+                limit=args.limit,
+            )
             return 0
         if args.cmd == "status":
             print_stats(conn, args.library, args.db)

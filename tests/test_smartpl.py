@@ -101,14 +101,37 @@ def main() -> None:
         tracks = load_tracks(conn, analyzed_only=True)
         by_title = {t.title: t for t in tracks}
 
-        # 2. Acoustic accuracy (including BPM octave fix!)
+        # 2. Acoustic accuracy (v2 enriched metrics: BPM, MFCC, Key/Camelot, Vocalness, Crest, Onset, 3x10s)
         assert by_title["Énergie Pure"].energy > by_title["Douceur Matinale"].energy + 0.3
         assert by_title["Énergie Pure"].brightness > by_title["Nocturne Sombre"].brightness + 0.25
         assert 115 <= by_title["Groove Machine"].bpm <= 125, by_title["Groove Machine"].bpm
         assert 140 <= by_title["Énergie Pure"].bpm <= 152, by_title["Énergie Pure"].bpm
+        assert by_title["Énergie Pure"].onset_density > by_title["Douceur Matinale"].onset_density
         for t in tracks:
             s = t.bass_ratio + t.mid_ratio + t.treble_ratio
             assert 0.98 <= s <= 1.02, f"band ratios sum={s} for {t.title}"
+            assert t.analysis_version == 2, f"expected v2 for {t.title}"
+            assert len(t.mfcc) == 12, f"expected 12 MFCCs for {t.title}"
+            assert t.key_name and t.camelot and t.key_mode in ("major", "minor"), f"missing key for {t.title}"
+            assert 0.0 <= t.vocalness <= 1.0 and 0.0 <= t.acousticness <= 1.0 and 0.0 <= t.dynamic_variance <= 1.0
+
+        # Verify A-minor chord track detection + v1->v2 schema migration & upgrade
+        from smartpl_lib.analyzer import analyze_audio
+        amin_mp3 = os.path.join(tmp, "amin.mp3")
+        synth_mp3(
+            amin_mp3,
+            "0.30*sin(2*PI*220*t)+0.25*sin(2*PI*261.63*t)+0.25*sin(2*PI*329.63*t)+0.15*sin(2*PI*440*t)",
+            "TestKey", "TestAlb", "A Minor Chord", "Classical", "2020",
+        )
+        feat_am = analyze_audio(amin_mp3, duration=20.0)
+        assert feat_am.key_name == "A min" and feat_am.camelot == "8A" and feat_am.key_mode == "minor", feat_am
+
+        # Verify v1->v2 upgrade path
+        conn.execute("UPDATE tracks SET analysis_version = 1 WHERE title = 'Douceur Matinale'")
+        conn.commit()
+        assert get_stats(conn)["analyzed_v2"] == 7
+        r_up = sync_library(conn, library_dir=lib, upgrade=True, workers=2)
+        assert r_up["analyzed"] == 1 and get_stats(conn)["analyzed_v2"] == 8, r_up
 
         # Simulate 3m30s durations in SQLite + in-memory so CLI commands also pass 45s filter
         conn.execute("UPDATE tracks SET duration = 210.0")

@@ -1,11 +1,13 @@
-"""Smart playlist generation: mood matching, acoustic similarity (Radio), mixing & flow ordering."""
+"""Smart playlist generation: mood matching, MFCC/acoustic similarity (Radio),
+Camelot harmonic transitions, mixing & flow ordering.
+"""
 
 from __future__ import annotations
 
 import math
 import random
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .db import Track, normalize_search
 
@@ -23,70 +25,94 @@ class MoodPreset:
     bpm: Tuple[float, float]
     lra_max: Optional[float] = None
     bass_min: Optional[float] = None
+    prefer_mode: Optional[str] = None          # "major" or "minor"
+    prefer_instrumental: bool = False
+    prefer_acoustic: bool = False
+    prefer_steady: bool = False
+    onset_max: Optional[float] = None
+    onset_min: Optional[float] = None
 
 
 MOODS: Dict[str, MoodPreset] = {
     "calme": MoodPreset(
         key="calme",
         label="Calme / Détente",
-        description="Faible énergie, tempo posé, timbre doux et chaleureux",
+        description="Faible énergie, tempo posé, timbre doux et peu dense",
         default_order="flow",
         energy=(0.25, 0.22),
         brightness=(0.28, 0.25),
         groove=(0.35, 0.35),
         bpm=(82.0, 28.0),
+        onset_max=2.5,
     ),
     "energique": MoodPreset(
         key="energique",
         label="Énergique / Dynamique / Sport",
-        description="Forte énergie, rythme marqué et tempo rapide",
+        description="Forte énergie, attaques denses, rythme marqué et tempo rapide",
         default_order="flow",
         energy=(0.82, 0.20),
         brightness=(0.62, 0.28),
         groove=(0.68, 0.28),
         bpm=(136.0, 32.0),
+        onset_min=2.0,
     ),
     "focus": MoodPreset(
         key="focus",
         label="Focus / Travail",
-        description="Énergie modérée, dynamique régulière et peu agressive",
+        description="Énergie modérée, dynamique stable, plutôt instrumental et peu agressif",
         default_order="flow",
         energy=(0.45, 0.20),
         brightness=(0.40, 0.22),
         groove=(0.45, 0.28),
         bpm=(102.0, 26.0),
         lra_max=10.0,
+        prefer_instrumental=True,
+        prefer_steady=True,
     ),
     "soiree": MoodPreset(
         key="soiree",
         label="Soirée / Groovy / Dansant",
-        description="Tempo entraînant (100-135 BPM), basses présentes et pulsation marquée",
+        description="Tempo entraînant (100-135 BPM), basses présentes et pulsation régulière",
         default_order="ramp_up",
         energy=(0.72, 0.22),
         brightness=(0.55, 0.28),
         groove=(0.82, 0.22),
         bpm=(118.0, 20.0),
         bass_min=0.25,
+        prefer_steady=True,
     ),
     "nocturne": MoodPreset(
         key="nocturne",
         label="Nocturne / Mélancolique",
-        description="Atmosphère sombre/grave, énergie douce à moyenne, tempo lent",
+        description="Atmosphère sombre, tonalités mineures, énergie douce à moyenne",
         default_order="ramp_down",
         energy=(0.36, 0.22),
         brightness=(0.20, 0.18),
         groove=(0.42, 0.30),
         bpm=(88.0, 26.0),
+        prefer_mode="minor",
     ),
     "reveil": MoodPreset(
         key="reveil",
         label="Réveil en douceur (progressif)",
-        description="Démarre calme puis monte progressivement en énergie et en tempo",
+        description="Démarre calme puis monte progressivement, tonalités lumineuses",
         default_order="ramp_up",
         energy=(0.48, 0.32),
         brightness=(0.48, 0.28),
         groove=(0.55, 0.30),
         bpm=(106.0, 32.0),
+        prefer_mode="major",
+    ),
+    "acoustique": MoodPreset(
+        key="acoustique",
+        label="Acoustique / Organique",
+        description="Dynamique naturelle (fort facteur de crête), timbres chauds et non compressés",
+        default_order="flow",
+        energy=(0.38, 0.26),
+        brightness=(0.38, 0.24),
+        groove=(0.42, 0.32),
+        bpm=(96.0, 30.0),
+        prefer_acoustic=True,
     ),
 }
 
@@ -99,6 +125,11 @@ class CustomCriteria:
     energy_max: Optional[float] = None
     brightness_min: Optional[float] = None
     brightness_max: Optional[float] = None
+    vocal_min: Optional[float] = None
+    vocal_max: Optional[float] = None
+    acoustic_min: Optional[float] = None
+    acoustic_max: Optional[float] = None
+    key_mode: Optional[str] = None  # "major" or "minor"
     genres: Optional[List[str]] = None
     year_min: Optional[int] = None
     year_max: Optional[int] = None
@@ -111,24 +142,84 @@ def _gauss_affinity(value: float, target: float, sigma: float) -> float:
     return math.exp(-0.5 * z * z)
 
 
-def _track_vector(t: Track) -> Tuple[float, ...]:
-    """Normalized 8D acoustic feature vector for similarity & smooth transitions."""
+def _parse_camelot(code: str) -> Optional[Tuple[int, str]]:
+    if not code or len(code) < 2:
+        return None
+    letter = code[-1].upper()
+    if letter not in ("A", "B"):
+        return None
+    try:
+        num = int(code[:-1])
+    except ValueError:
+        return None
+    if 1 <= num <= 12:
+        return num, letter
+    return None
+
+
+def camelot_transition_cost(t1: Track, t2: Track) -> float:
+    """Return harmonic transition delta (negative = bonus, positive = clash) via Camelot wheel."""
+    c1 = _parse_camelot(t1.camelot)
+    c2 = _parse_camelot(t2.camelot)
+    if not c1 or not c2:
+        return 0.0
+    conf = min(t1.key_strength, t2.key_strength)
+    if conf < 0.25:
+        return 0.0
+
+    n1, l1 = c1
+    n2, l2 = c2
+    wheel_dist = min((n1 - n2) % 12, (n2 - n1) % 12)
+
+    if n1 == n2 and l1 == l2:
+        delta = -0.45  # exact same key
+    elif (wheel_dist == 1 and l1 == l2) or (n1 == n2 and l1 != l2):
+        delta = -0.35  # Camelot adjacent or relative major/minor
+    elif wheel_dist == 2 and l1 == l2:
+        delta = -0.12  # +2 energy-boost shift
+    elif wheel_dist >= 5:
+        delta = 0.18   # distant / clashing keys
+    else:
+        delta = 0.0
+
+    return delta * conf
+
+
+def _core_vector(t: Track) -> Tuple[float, ...]:
+    """Normalized 11D psychoacoustic feature vector (v1 + v2 compatible)."""
     log_bpm = math.log(max(50.0, min(200.0, t.bpm or 105.0)) / 105.0) / 0.55
     flat_norm = min(1.0, math.sqrt(max(0.0, t.flatness)) * 3.0)
+    onset_norm = min(1.0, max(0.0, t.onset_density) / 5.5) if t.analysis_version >= 2 else t.energy
     return (
-        t.energy * 1.4,
-        t.brightness * 1.2,
-        t.groove * 1.0,
-        t.beat_clarity * 0.8,
-        log_bpm * 0.9,
-        t.bass_ratio * 0.9,
-        t.treble_ratio * 0.7,
-        flat_norm * 0.6,
+        t.energy * 1.35,
+        t.brightness * 1.15,
+        t.groove * 0.95,
+        t.beat_clarity * 0.75,
+        log_bpm * 0.85,
+        t.bass_ratio * 0.85,
+        t.treble_ratio * 0.65,
+        flat_norm * 0.55,
+        t.acousticness * 0.90,
+        t.vocalness * 0.80,
+        onset_norm * 0.70,
     )
 
 
-def acoustic_distance(a: Tuple[float, ...], b: Tuple[float, ...]) -> float:
-    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+def _mfcc_distance(m1: Sequence[float], m2: Sequence[float]) -> float:
+    if not m1 or not m2 or len(m1) != len(m2):
+        return 0.0
+    mse = sum((a - b) ** 2 for a, b in zip(m1, m2)) / len(m1)
+    return math.sqrt(mse) / 5.5
+
+
+def track_acoustic_distance(t1: Track, t2: Track) -> float:
+    v1 = _core_vector(t1)
+    v2 = _core_vector(t2)
+    d_core = math.sqrt(sum((x - y) ** 2 for x, y in zip(v1, v2)))
+    if t1.mfcc and t2.mfcc and len(t1.mfcc) == len(t2.mfcc):
+        d_mfcc = _mfcc_distance(t1.mfcc, t2.mfcc)
+        return math.sqrt(d_core * d_core + (1.15 * d_mfcc) ** 2)
+    return d_core
 
 
 def score_mood(track: Track, mood: MoodPreset) -> float:
@@ -144,6 +235,29 @@ def score_mood(track: Track, mood: MoodPreset) -> float:
         score *= max(0.55, 1.0 - (track.lra - mood.lra_max) / 20.0)
     if mood.bass_min is not None and track.bass_ratio < mood.bass_min:
         score *= max(0.60, track.bass_ratio / mood.bass_min)
+
+    # v2 enriched refinements (gracefully neutral on v1 tracks)
+    if track.analysis_version >= 2:
+        if mood.prefer_mode and track.key_mode and track.key_strength >= 0.30:
+            if track.key_mode == mood.prefer_mode:
+                score *= 1.0 + 0.14 * track.key_strength
+            else:
+                score *= 1.0 - 0.08 * track.key_strength
+
+        if mood.prefer_instrumental:
+            instr = 1.0 - track.vocalness
+            score *= 0.80 + 0.35 * instr
+
+        if mood.prefer_acoustic:
+            score *= 0.65 + 0.65 * track.acousticness
+
+        if mood.prefer_steady:
+            score *= 1.08 - 0.20 * track.dynamic_variance
+
+        if mood.onset_max is not None and track.onset_density > mood.onset_max:
+            score *= max(0.65, 1.0 - (track.onset_density - mood.onset_max) / 6.0)
+        if mood.onset_min is not None and track.onset_density < mood.onset_min:
+            score *= max(0.70, 0.70 + 0.30 * (track.onset_density / max(0.1, mood.onset_min)))
 
     return score
 
@@ -187,7 +301,6 @@ def select_mixed_tracks(
     if rng is None:
         rng = random.Random()
 
-    # Add controlled jitter so regenerating with the same mood gives a fresh playlist
     jittered: List[Tuple[float, Track]] = []
     for sc, tr in scored:
         noise = rng.uniform(-variety, variety) if variety > 0 else 0.0
@@ -215,7 +328,6 @@ def select_mixed_tracks(
             return True
         return False
 
-    # Pass 1: respect max_per_artist
     for _sc, tr in jittered:
         if _reached_goal():
             break
@@ -229,7 +341,6 @@ def select_mixed_tracks(
         artist_counts[ak] = artist_counts.get(ak, 0) + 1
         total_sec += tr.duration or 210.0
 
-    # Pass 2: if library is small and goal wasn't reached, relax max_per_artist gradually
     if not _reached_goal() and max_per_artist > 0:
         for _sc, tr in jittered:
             if _reached_goal():
@@ -248,7 +359,7 @@ def order_tracks(
     mode: str = "flow",
     anchor_first: bool = False,
 ) -> List[Track]:
-    """Order tracks for smooth transitions (flow, ramp_up, ramp_down, relevance)
+    """Order tracks for smooth transitions (acoustic + Camelot harmonic flow, ramp_up, ramp_down, relevance)
     while avoiding back-to-back tracks by the same artist whenever possible.
     """
     if len(tracks) <= 2:
@@ -269,13 +380,11 @@ def order_tracks(
         )
         return _separate_adjacent_artists(ordered, keep_first=False)
 
-    # Default: "flow" -> greedy nearest-neighbor path in acoustic space with artist-repeat penalty
-    vecs = {t.path: _track_vector(t) for t in tracks}
+    # Default: "flow" -> greedy nearest-neighbor in acoustic + MFCC space with Camelot harmonic bonus
     remaining = list(tracks)
     if anchor_first:
         first = remaining.pop(0)
     else:
-        # Start near median energy for a natural opening
         by_energy = sorted(remaining, key=lambda t: t.energy)
         first = by_energy[len(by_energy) // 3]
         remaining.remove(first)
@@ -283,17 +392,16 @@ def order_tracks(
     chain = [first]
     while remaining:
         cur = chain[-1]
-        cur_v = vecs[cur.path]
         cur_artist = normalize_search(cur.artist)
         recent_artists = {normalize_search(t.artist) for t in chain[-2:]}
 
         best_idx = 0
         best_cost = float("inf")
         for idx, cand in enumerate(remaining):
-            d = acoustic_distance(cur_v, vecs[cand.path])
+            d = track_acoustic_distance(cur, cand) + camelot_transition_cost(cur, cand)
             ca = normalize_search(cand.artist)
             if ca and ca == cur_artist:
-                d += 4.0  # strong penalty against consecutive same artist
+                d += 4.0
             elif ca and ca in recent_artists:
                 d += 1.2
             if d < best_cost:
@@ -305,14 +413,12 @@ def order_tracks(
 
 
 def _separate_adjacent_artists(tracks: List[Track], keep_first: bool = False) -> List[Track]:
-    """Minimal-swap pass to avoid consecutive tracks by the same artist."""
     out = list(tracks)
     start = 1 if keep_first else 0
     for i in range(max(1, start), len(out)):
         prev_a = normalize_search(out[i - 1].artist)
         cur_a = normalize_search(out[i].artist)
         if prev_a and cur_a == prev_a:
-            # Find nearest subsequent track with a different artist
             for j in range(i + 1, len(out)):
                 if normalize_search(out[j].artist) != prev_a:
                     out[i], out[j] = out[j], out[i]
@@ -377,6 +483,16 @@ def generate_custom_playlist(
             continue
         if criteria.brightness_max is not None and t.brightness > criteria.brightness_max:
             continue
+        if criteria.vocal_min is not None and t.vocalness < criteria.vocal_min:
+            continue
+        if criteria.vocal_max is not None and t.vocalness > criteria.vocal_max:
+            continue
+        if criteria.acoustic_min is not None and t.acousticness < criteria.acoustic_min:
+            continue
+        if criteria.acoustic_max is not None and t.acousticness > criteria.acoustic_max:
+            continue
+        if criteria.key_mode and t.key_mode != criteria.key_mode:
+            continue
         matched.append((1.0, t))
 
     if not matched:
@@ -407,11 +523,16 @@ def generate_similar_playlist(
     if not seed_tracks:
         return []
 
-    seed_vecs = [_track_vector(t) for t in seed_tracks]
-    dim = len(seed_vecs[0])
-    centroid_vec = tuple(
-        sum(v[i] for v in seed_vecs) / len(seed_vecs) for i in range(dim)
-    )
+    seed_core = [_core_vector(t) for t in seed_tracks]
+    dim = len(seed_core[0])
+    centroid_core = tuple(sum(v[i] for v in seed_core) / len(seed_core) for i in range(dim))
+
+    seed_mfccs = [t.mfcc for t in seed_tracks if t.mfcc]
+    centroid_mfcc: Tuple[float, ...] = ()
+    if seed_mfccs and len({len(m) for m in seed_mfccs}) == 1:
+        mdim = len(seed_mfccs[0])
+        centroid_mfcc = tuple(sum(m[i] for m in seed_mfccs) / len(seed_mfccs) for i in range(mdim))
+
     seed_genres = {normalize_search(t.genre) for t in seed_tracks if t.genre}
     seed_years = [t.year for t in seed_tracks if t.year]
     avg_year = (sum(seed_years) / len(seed_years)) if seed_years else None
@@ -422,14 +543,19 @@ def generate_similar_playlist(
     for t in pool:
         if t.path in seed_paths:
             continue
-        dist = acoustic_distance(_track_vector(t), centroid_vec)
-        sim = math.exp(-0.55 * dist)
+        tv = _core_vector(t)
+        d_core = math.sqrt(sum((x - y) ** 2 for x, y in zip(tv, centroid_core)))
+        if centroid_mfcc and t.mfcc and len(t.mfcc) == len(centroid_mfcc):
+            d_mfcc = _mfcc_distance(t.mfcc, centroid_mfcc)
+            dist = math.sqrt(d_core * d_core + (1.15 * d_mfcc) ** 2)
+        else:
+            dist = d_core
+
+        sim = math.exp(-0.52 * dist)
         if genre_bonus > 0 and t.genre and normalize_search(t.genre) in seed_genres:
             sim *= 1.0 + genre_bonus
-        if avg_year is not None and t.year is not None:
-            era_diff = abs(t.year - avg_year)
-            if era_diff <= 10:
-                sim *= 1.05
+        if avg_year is not None and t.year is not None and abs(t.year - avg_year) <= 10:
+            sim *= 1.05
         scored.append((sim, t))
 
     first_seeds = list(seed_tracks[:1]) if include_seeds else None
@@ -454,7 +580,6 @@ def search_tracks(tracks: Sequence[Track], query: str, limit: int = 20) -> List[
     for t in tracks:
         hay = normalize_search(f"{t.artist} {t.title} {t.album}")
         if all(tok in hay for tok in tokens):
-            # Rank exact title/artist prefix higher
             rank = 0
             if normalize_search(t.title).startswith(q):
                 rank += 4

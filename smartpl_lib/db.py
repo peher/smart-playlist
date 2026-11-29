@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 from mutagen.id3 import ID3, ID3NoHeaderError
 from mutagen.mp3 import MP3
 
-from .analyzer import AudioFeatures, analyze_audio
+from .analyzer import ANALYSIS_VERSION, AudioFeatures, analyze_audio
 
 DEFAULT_LIBRARY_DIR = "/stock/mp3"
 DEFAULT_DB_PATH = os.path.join(
@@ -56,6 +56,18 @@ class Track:
     energy: float
     brightness: float
     groove: float
+    # v2 enriched acoustic descriptors
+    analysis_version: int = 1
+    onset_density: float = 0.0
+    crest_factor: float = 12.0
+    acousticness: float = 0.5
+    vocalness: float = 0.5
+    dynamic_variance: float = 0.2
+    key_name: str = ""
+    key_mode: str = ""
+    camelot: str = ""
+    key_strength: float = 0.0
+    mfcc: Tuple[float, ...] = ()
 
 
 @dataclass
@@ -101,9 +113,20 @@ CREATE TABLE IF NOT EXISTS tracks (
     bass_ratio   REAL NOT NULL DEFAULT 0.333,
     mid_ratio    REAL NOT NULL DEFAULT 0.333,
     treble_ratio REAL NOT NULL DEFAULT 0.334,
-    energy       REAL NOT NULL DEFAULT 0.5,
-    brightness   REAL NOT NULL DEFAULT 0.5,
-    groove       REAL NOT NULL DEFAULT 0.5
+    energy           REAL NOT NULL DEFAULT 0.5,
+    brightness       REAL NOT NULL DEFAULT 0.5,
+    groove           REAL NOT NULL DEFAULT 0.5,
+    analysis_version INTEGER NOT NULL DEFAULT 1,
+    onset_density    REAL NOT NULL DEFAULT 0.0,
+    crest_factor     REAL NOT NULL DEFAULT 12.0,
+    acousticness     REAL NOT NULL DEFAULT 0.5,
+    vocalness        REAL NOT NULL DEFAULT 0.5,
+    dynamic_variance REAL NOT NULL DEFAULT 0.2,
+    key_name         TEXT NOT NULL DEFAULT '',
+    key_mode         TEXT NOT NULL DEFAULT '',
+    camelot          TEXT NOT NULL DEFAULT '',
+    key_strength     REAL NOT NULL DEFAULT 0.0,
+    mfcc_json        TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist);
 CREATE INDEX IF NOT EXISTS idx_tracks_genre ON tracks(genre);
@@ -165,6 +188,32 @@ def is_valid_utf8(text: str) -> bool:
         return False
 
 
+_V2_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
+    ("analysis_version", "INTEGER NOT NULL DEFAULT 1"),
+    ("onset_density", "REAL NOT NULL DEFAULT 0.0"),
+    ("crest_factor", "REAL NOT NULL DEFAULT 12.0"),
+    ("acousticness", "REAL NOT NULL DEFAULT 0.5"),
+    ("vocalness", "REAL NOT NULL DEFAULT 0.5"),
+    ("dynamic_variance", "REAL NOT NULL DEFAULT 0.2"),
+    ("key_name", "TEXT NOT NULL DEFAULT ''"),
+    ("key_mode", "TEXT NOT NULL DEFAULT ''"),
+    ("camelot", "TEXT NOT NULL DEFAULT ''"),
+    ("key_strength", "REAL NOT NULL DEFAULT 0.0"),
+    ("mfcc_json", "TEXT NOT NULL DEFAULT '[]'"),
+)
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(tracks)").fetchall()}
+    added = False
+    for col_name, col_def in _V2_MIGRATION_COLUMNS:
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE tracks ADD COLUMN {col_name} {col_def}")
+            added = True
+    if added:
+        conn.commit()
+
+
 def open_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(db_path))
     os.makedirs(parent, exist_ok=True)
@@ -175,6 +224,7 @@ def open_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     conn.executescript(SCHEMA_SQL)
+    _migrate_schema(conn)
     return conn
 
 
@@ -275,6 +325,15 @@ def _walk_audio_files(library_dir: str) -> Tuple[List[Tuple[str, float, int]], L
 
 
 def _row_to_track(row: sqlite3.Row) -> Track:
+    keys = row.keys()
+    mfcc_vals: Tuple[float, ...] = ()
+    if "mfcc_json" in keys and row["mfcc_json"]:
+        try:
+            parsed = json.loads(row["mfcc_json"])
+            if isinstance(parsed, list):
+                mfcc_vals = tuple(float(x) for x in parsed)
+        except Exception:
+            mfcc_vals = ()
     return Track(
         path=row["path"],
         artist=row["artist"],
@@ -300,6 +359,17 @@ def _row_to_track(row: sqlite3.Row) -> Track:
         energy=row["energy"],
         brightness=row["brightness"],
         groove=row["groove"],
+        analysis_version=row["analysis_version"] if "analysis_version" in keys else 1,
+        onset_density=row["onset_density"] if "onset_density" in keys else 0.0,
+        crest_factor=row["crest_factor"] if "crest_factor" in keys else 12.0,
+        acousticness=row["acousticness"] if "acousticness" in keys else 0.5,
+        vocalness=row["vocalness"] if "vocalness" in keys else 0.5,
+        dynamic_variance=row["dynamic_variance"] if "dynamic_variance" in keys else 0.2,
+        key_name=row["key_name"] if "key_name" in keys else "",
+        key_mode=row["key_mode"] if "key_mode" in keys else "",
+        camelot=row["camelot"] if "camelot" in keys else "",
+        key_strength=row["key_strength"] if "key_strength" in keys else 0.0,
+        mfcc=mfcc_vals,
     )
 
 
@@ -317,6 +387,7 @@ def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
         SELECT
             COUNT(*) AS total,
             SUM(CASE WHEN analyzed = 1 THEN 1 ELSE 0 END) AS analyzed,
+            SUM(CASE WHEN analyzed = 1 AND analysis_version >= ? THEN 1 ELSE 0 END) AS analyzed_v2,
             COUNT(DISTINCT artist) AS artists,
             COUNT(DISTINCT album) AS albums,
             COALESCE(SUM(duration), 0) AS total_duration,
@@ -324,7 +395,8 @@ def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
             AVG(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS avg_bpm,
             AVG(CASE WHEN analyzed = 1 THEN energy END) AS avg_energy
         FROM tracks
-        """
+        """,
+        (ANALYSIS_VERSION,),
     ).fetchone()
     top_genres = conn.execute(
         """
@@ -340,6 +412,7 @@ def get_stats(conn: sqlite3.Connection) -> Dict[str, object]:
     return {
         "total": row["total"] or 0,
         "analyzed": row["analyzed"] or 0,
+        "analyzed_v2": row["analyzed_v2"] or 0,
         "artists": row["artists"] or 0,
         "albums": row["albums"] or 0,
         "playlists": pl_count,
@@ -543,9 +616,10 @@ def sync_library(
     library_dir: str = DEFAULT_LIBRARY_DIR,
     workers: Optional[int] = None,
     tags_only: bool = False,
+    upgrade: bool = False,
     limit: Optional[int] = None,
     progress_cb: Optional[Callable[[str, int, int, float], None]] = None,
-) -> Dict[str, int]:
+) -> Dict[str, Any]:
     """Incrementally scan library_dir, update tags, and extract acoustic features.
 
     Safe to interrupt with Ctrl+C: commits progress periodically so the next run resumes.
@@ -655,21 +729,31 @@ def sync_library(
         else:
             ex.shutdown(wait=True)
 
-    # Phase 2: acoustic analysis for tracks with analyzed = 0
+    # Phase 2: acoustic analysis for tracks with analyzed = 0 (or older analysis_version if upgrade=True)
     AUDIO_UPDATE_SQL = """
         UPDATE tracks SET
             analyzed=1,
+            analysis_version=?,
             bpm=?, beat_clarity=?, lufs=?, lra=?,
             centroid=?, rolloff=?, flatness=?, flux_mean=?,
             bass_ratio=?, mid_ratio=?, treble_ratio=?,
-            energy=?, brightness=?, groove=?
+            energy=?, brightness=?, groove=?,
+            onset_density=?, crest_factor=?, acousticness=?,
+            vocalness=?, dynamic_variance=?,
+            key_name=?, key_mode=?, camelot=?, key_strength=?, mfcc_json=?
         WHERE path=?
     """
 
     if not tags_only and not interrupted:
-        pending_rows = conn.execute(
-            "SELECT path, duration FROM tracks WHERE analyzed = 0 ORDER BY path"
-        ).fetchall()
+        if upgrade:
+            pending_rows = conn.execute(
+                "SELECT path, duration FROM tracks WHERE analyzed = 0 OR analysis_version < ? ORDER BY path",
+                (ANALYSIS_VERSION,),
+            ).fetchall()
+        else:
+            pending_rows = conn.execute(
+                "SELECT path, duration FROM tracks WHERE analyzed = 0 ORDER BY path"
+            ).fetchall()
         pending = [(r["path"], r["duration"]) for r in pending_rows]
         if limit is not None and limit > 0:
             pending = pending[:limit]
@@ -714,6 +798,7 @@ def sync_library(
                         if feat is not None:
                             batch_updates.append(
                                 (
+                                    feat.analysis_version,
                                     feat.bpm,
                                     feat.beat_clarity,
                                     feat.lufs,
@@ -728,6 +813,16 @@ def sync_library(
                                     feat.energy,
                                     feat.brightness,
                                     feat.groove,
+                                    feat.onset_density,
+                                    feat.crest_factor,
+                                    feat.acousticness,
+                                    feat.vocalness,
+                                    feat.dynamic_variance,
+                                    feat.key_name,
+                                    feat.key_mode,
+                                    feat.camelot,
+                                    feat.key_strength,
+                                    json.dumps(feat.mfcc),
                                     p,
                                 )
                             )
