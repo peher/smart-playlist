@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>smart-playlist — Explorateur acoustique</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface2: #1f2630;
+  --border: #2b3441;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --accent: #58a6ff;
+  --accent2: #a371f7;
+  --green: #3fb950;
+  --amber: #d29922;
+  --rose: #f778ba;
+  --red: #f85149;
+  --shadow: 0 8px 24px rgba(0,0,0,0.35);
+}
+[data-theme="light"] {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --surface2: #eef2f6;
+  --border: #d5dde7;
+  --text: #1c2430;
+  --muted: #5a6778;
+  --accent: #0969da;
+  --accent2: #7c3aed;
+  --green: #1a7f37;
+  --amber: #9a6700;
+  --rose: #bf3989;
+  --red: #cf222e;
+  --shadow: 0 6px 20px rgba(15,23,42,0.08);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.45;
+}
+header {
+  position: sticky; top: 0; z-index: 50;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 20px;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.brand {
+  font-weight: 700; font-size: 1.05rem; letter-spacing: 0.2px;
+  display: flex; align-items: center; gap: 8px;
+}
+.brand span.logo { color: var(--accent); font-size: 1.25rem; }
+nav { display: flex; gap: 6px; flex-wrap: wrap; }
+nav button {
+  background: transparent; color: var(--muted); border: 1px solid transparent;
+  padding: 7px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.9rem;
+}
+nav button:hover { background: var(--surface2); color: var(--text); }
+nav button.active { background: var(--accent); color: #fff; }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 0.84rem; color: var(--muted); }
+.pill {
+  background: var(--surface2); border: 1px solid var(--border);
+  padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; color: var(--text);
+}
+.btn {
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+  padding: 7px 12px; border-radius: 8px; cursor: pointer; font-size: 0.86rem; font-weight: 500;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.1); color: #fff; }
+.btn.danger { color: var(--red); }
+.btn.danger:hover { border-color: var(--red); }
+.btn.sm { padding: 4px 8px; font-size: 0.78rem; }
+
+main { max-width: 1460px; margin: 0 auto; padding: 20px; }
+.tab { display: none; }
+.tab.active { display: block; }
+
+.kpi-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 12px; margin-bottom: 18px;
+}
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px; box-shadow: var(--shadow);
+}
+.kpi .label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+.kpi .val { font-size: 1.55rem; font-weight: 700; margin-top: 4px; }
+.kpi .sub { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
+.progress-track { height: 6px; background: var(--surface2); border-radius: 99px; overflow: hidden; margin-top: 6px; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); }
+
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.card h2 {
+  margin: 0 0 12px 0; font-size: 1rem; display: flex; align-items: center;
+  justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.controls-inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 0.82rem; font-weight: 400; }
+select, input[type="text"], input[type="number"] {
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 7px; padding: 6px 9px; font-size: 0.86rem;
+}
+select:focus, input:focus { outline: none; border-color: var(--accent); }
+
+.canvas-wrap { position: relative; width: 100%; height: 340px; }
+canvas { width: 100%; height: 100%; display: block; border-radius: 8px; background: var(--surface2); cursor: crosshair; }
+.tooltip {
+  position: fixed; pointer-events: none; z-index: 200;
+  background: var(--surface); border: 1px solid var(--accent); color: var(--text);
+  padding: 8px 11px; border-radius: 8px; font-size: 0.8rem; box-shadow: var(--shadow);
+  display: none; max-width: 300px;
+}
+
+.bar-list { display: flex; flex-direction: column; gap: 7px; }
+.bar-row { display: grid; grid-template-columns: 135px 1fr 54px; align-items: center; gap: 8px; font-size: 0.83rem; }
+.bar-row.clickable { cursor: pointer; }
+.bar-row.clickable:hover .bar-name { color: var(--accent); }
+.bar-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-bg { height: 10px; background: var(--surface2); border-radius: 6px; overflow: hidden; }
+.bar-fg { height: 100%; background: var(--accent); border-radius: 6px; }
+.bar-cnt { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.4px; white-space: nowrap; }
+th.sortable { cursor: pointer; }
+th.sortable:hover { color: var(--accent); }
+tr:hover td { background: var(--surface2); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.ener-meter { display: inline-flex; align-items: center; gap: 6px; }
+.ener-bg { width: 54px; height: 7px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+.ener-fg { height: 100%; background: linear-gradient(90deg, var(--accent), var(--amber), var(--rose)); }
+.badge {
+  display: inline-block; padding: 2px 7px; border-radius: 6px;
+  font-size: 0.75rem; font-weight: 600; background: var(--surface2); border: 1px solid var(--border);
+}
+.badge.maj { border-color: var(--amber); color: var(--amber); }
+.badge.min { border-color: var(--accent2); color: var(--accent2); }
+
+.filter-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.filter-bar input[type="text"] { min-width: 220px; flex: 1; }
+.pagination { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 0.85rem; color: var(--muted); }
+
+.split { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
+@media (max-width: 960px) { .split { grid-template-columns: 1fr; } .grid-2 { grid-template-columns: 1fr; } }
+.pl-item {
+  padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border);
+  margin-bottom: 8px; cursor: pointer; background: var(--surface2);
+}
+.pl-item:hover, .pl-item.active { border-color: var(--accent); }
+.pl-item.active { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.pl-title { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.pl-meta { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.field label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+.field input, .field select { width: 100%; }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; margin: 10px 0; }
+
+.modal-bg {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 150;
+  display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-bg.open { display: flex; }
+.modal {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  max-width: 900px; width: 100%; max-height: 85vh; overflow: auto; padding: 18px; box-shadow: var(--shadow);
+}
+.toast {
+  position: fixed; bottom: 20px; right: 20px; z-index: 300;
+  background: var(--green); color: #fff; padding: 10px 16px; border-radius: 10px;
+  font-weight: 600; font-size: 0.88rem; display: none; box-shadow: var(--shadow);
+}
+.toast.err { background: var(--red); }
+.scroll-x { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">♪</span> smart-playlist</div>
+  <nav>
+    <button class="active" data-tab="overview">Tableau de bord</button>
+    <button data-tab="explorer">Explorateur</button>
+    <button data-tab="playlists">Playlists</button>
+    <button data-tab="generator">Générateur</button>
+  </nav>
+  <div class="header-right">
+    <span class="pill" id="statusPill">Chargement…</span>
+    <button class="btn sm" id="refreshBtn" title="Actualiser depuis SQLite">↻ Actualiser</button>
+    <button class="btn sm" id="themeBtn" title="Basculer clair/sombre">☀️</button>
+  </div>
+</header>
+
+<main>
+  <!-- TAB 1: OVERVIEW -->
+  <section id="tab-overview" class="tab active">
+    <div class="kpi-grid" id="kpiGrid"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>
+          Carte acoustique interactive
+          <span class="controls-inline">
+            X:<select id="scX">
+              <option value="bpm" selected>BPM</option>
+              <option value="energy">Énergie</option>
+              <option value="brightness">Brillance</option>
+              <option value="groove">Groove</option>
+              <option value="acousticness">Acoustique</option>
+              <option value="vocalness">Vocal</option>
+            </select>
+            Y:<select id="scY">
+              <option value="energy" selected>Énergie</option>
+              <option value="brightness">Brillance</option>
+              <option value="groove">Groove</option>
+              <option value="acousticness">Acoustique</option>
+              <option value="vocalness">Vocal</option>
+              <option value="bpm">BPM</option>
+            </select>
+            Couleur:<select id="scColor">
+              <option value="mode" selected>Mode (Maj/Min)</option>
+              <option value="energy">Énergie</option>
+              <option value="genre">Genre</option>
+            </select>
+          </span>
+        </h2>
+        <div class="canvas-wrap"><canvas id="scatterCanvas"></canvas></div>
+        <div style="font-size:0.78rem;color:var(--muted);margin-top:6px" id="scatterInfo">Survolez un point pour inspecter ; cliquez pour trouver les morceaux similaires.</div>
+      </div>
+
+      <div class="card">
+        <h2>Roue de Camelot (Tonalités v2) &amp; Profil radar</h2>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center">
+          <div id="camelotSvg" style="text-align:center"></div>
+          <div id="radarSvg" style="text-align:center"></div>
+        </div>
+        <div id="spectralBar" style="margin-top:10px;font-size:0.82rem;color:var(--muted)"></div>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card"><h2>Distribution des BPM</h2><div id="bpmHistSvg"></div></div>
+      <div class="card"><h2>Distribution de l'Énergie</h2><div id="energyHistSvg"></div></div>
+      <div class="card"><h2>Répartition par décennie</h2><div id="decadeHistSvg"></div></div>
+    </div>
+
+    <div class="card">
+      <h2>Genres principaux <span style="font-size:0.78rem;color:var(--muted);font-weight:400">(cliquez sur un genre pour filtrer l'explorateur)</span></h2>
+      <div class="bar-list" id="genresList"></div>
+    </div>
+  </section>
+
+  <!-- TAB 2: EXPLORER -->
+  <section id="tab-explorer" class="tab">
+    <div class="card">
+      <div class="filter-bar">
+        <input type="text" id="exQ" placeholder="Rechercher artiste, titre, album…">
+        <select id="exGenre"><option value="">Tous les genres</option></select>
+        <input type="number" id="exBpmMin" placeholder="BPM min" style="width:92px">
+        <input type="number" id="exBpmMax" placeholder="BPM max" style="width:92px">
+        <select id="exMode">
+          <option value="">Mode : tous</option>
+          <option value="major">Majeur</option>
+          <option value="minor">Mineur</option>
+        </select>
+        <select id="exAnalyzed">
+          <option value="">Analyse : tous</option>
+          <option value="1">Analysés (v1+v2)</option>
+          <option value="2">v2 enrichi</option>
+          <option value="0">Non analysés</option>
+        </select>
+        <select id="exUnused">
+          <option value="">Playlists : tous</option>
+          <option value="1">Inédits (hors playlists)</option>
+          <option value="0">Déjà en playlist</option>
+        </select>
+        <button class="btn primary" id="exSearchBtn">Filtrer</button>
+        <button class="btn" id="exResetBtn">Réinitialiser</button>
+      </div>
+      <div class="scroll-x">
+        <table>
+          <thead>
+            <tr>
+              <th class="sortable" data-sort="artist">Artiste</th>
+              <th class="sortable" data-sort="title">Titre</th>
+              <th class="sortable" data-sort="album">Album</th>
+              <th class="sortable" data-sort="genre">Genre</th>
+              <th class="sortable num" data-sort="year">Année</th>
+              <th class="sortable num" data-sort="bpm">BPM</th>
+              <th class="sortable" data-sort="camelot">Tonalité</th>
+              <th class="sortable" data-sort="energy">Énergie</th>
+              <th class="sortable num" data-sort="duration">Durée</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="exBody"></tbody>
+        </table>
+      </div>
+      <div class="pagination">
+        <span id="exCount"></span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn sm" id="exPrev">← Précédent</button>
+          <span id="exPageInfo"></span>
+          <button class="btn sm" id="exNext">Suivant →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: PLAYLISTS -->
+  <section id="tab-playlists" class="tab">
+    <div class="split">
+      <div class="card">
+        <h2>Mes playlists <span id="plTotalBadge" class="pill">0</span></h2>
+        <input type="text" id="plFilter" placeholder="Filtrer les playlists…" style="width:100%;margin-bottom:10px">
+        <div id="plList" style="max-height:70vh;overflow:auto"></div>
+      </div>
+      <div class="card" id="plDetail">
+        <div style="color:var(--muted);padding:30px;text-align:center">Sélectionnez une playlist à gauche pour voir sa courbe BPM/énergie, son profil acoustique et ses pistes.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: GENERATOR -->
+  <section id="tab-generator" class="tab">
+    <div class="card" style="margin-bottom:16px">
+      <h2>Créer une playlist intelligente</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label>Mode de génération</label>
+          <select id="gMode">
+            <option value="mood">Ambiance prédéfinie</option>
+            <option value="similar">Mode Radio (similarité acoustique)</option>
+            <option value="custom">Sur-mesure (filtres fins)</option>
+          </select>
+        </div>
+        <div class="field" id="fMood">
+          <label>Ambiance</label>
+          <select id="gMood"></select>
+        </div>
+        <div class="field" id="fSeedType" style="display:none">
+          <label>Référence Radio</label>
+          <select id="gSeedType">
+            <option value="all_playlists">Toutes mes playlists enregistrées</option>
+            <option value="playlist">Une playlist précise</option>
+            <option value="artist">Un artiste</option>
+            <option value="track">Un morceau</option>
+          </select>
+        </div>
+        <div class="field" id="fSeedPlaylist" style="display:none">
+          <label>Playlist source</label>
+          <select id="gSeedPlaylist"></select>
+        </div>
+        <div class="field" id="fSeedQuery" style="display:none">
+          <label>Artiste ou titre recherché</label>
+          <input type="text" id="gSeedQuery" placeholder="ex. The Durutti Column">
+        </div>
+        <div class="field">
+          <label>Objectif</label>
+          <select id="gGoalType">
+            <option value="minutes">Durée (minutes)</option>
+            <option value="count">Nombre de titres</option>
+            <option value="mb">Taille (Mo)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Valeur cible</label>
+          <input type="number" id="gGoalValue" value="60" min="1">
+        </div>
+        <div class="field">
+          <label>Max titres / artiste (0 = illimité)</label>
+          <input type="number" id="gMaxArtist" value="1" min="0" max="50">
+        </div>
+        <div class="field">
+          <label>Enchaînement</label>
+          <select id="gOrder">
+            <option value="flow">Fluide (BPM + énergie + harmonie Camelot)</option>
+            <option value="ramp_up">Montée en puissance</option>
+            <option value="ramp_down">Descente calme</option>
+            <option value="relevance">Pertinence pure</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="customFields" class="form-grid" style="display:none">
+        <div class="field"><label>BPM min</label><input type="number" id="gBpmMin" placeholder="ex. 90"></div>
+        <div class="field"><label>BPM max</label><input type="number" id="gBpmMax" placeholder="ex. 130"></div>
+        <div class="field"><label>Énergie min (0-1)</label><input type="number" step="0.05" id="gEMin" placeholder="0.0"></div>
+        <div class="field"><label>Énergie max (0-1)</label><input type="number" step="0.05" id="gEMax" placeholder="1.0"></div>
+        <div class="field"><label>Vocal min (0-1)</label><input type="number" step="0.05" id="gVMin" placeholder="ex. 0.5"></div>
+        <div class="field"><label>Vocal max (0-1)</label><input type="number" step="0.05" id="gVMax" placeholder="ex. 0.4 = instr."></div>
+        <div class="field"><label>Acoustique min (0-1)</label><input type="number" step="0.05" id="gAMin" placeholder="ex. 0.55"></div>
+        <div class="field"><label>Mode tonal</label>
+          <select id="gKeyMode"><option value="">Tous</option><option value="major">Majeur</option><option value="minor">Mineur</option></select>
+        </div>
+      </div>
+
+      <div class="form-grid" id="commonFilters">
+        <div class="field"><label>Genre(s) (optionnel, séparés par virgule)</label><input type="text" id="gGenres" placeholder="ex. Rock, Post-Rock"></div>
+        <div class="field"><label>Année min</label><input type="number" id="gYearMin" placeholder="ex. 1990"></div>
+        <div class="field"><label>Année max</label><input type="number" id="gYearMax" placeholder="ex. 2026"></div>
+      </div>
+
+      <label class="check-row">
+        <input type="checkbox" id="gExcludeUsed" checked>
+        Exclure les titres déjà présents dans mes playlists enregistrées (idéal pour créer une compilation inédite)
+      </label>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn primary" id="gRunBtn">Générer la playlist</button>
+      </div>
+    </div>
+
+    <div class="card" id="genResultCard" style="display:none"></div>
+  </section>
+</main>
+
+<div class="tooltip" id="tooltip"></div>
+<div class="modal-bg" id="simModalBg">
+  <div class="modal" id="simModal"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDur = sec => {
+  const s = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h > 0 ? `${h}h${String(m).padStart(2,'0')}m` : `${m}:${String(r).padStart(2,'0')}`;
+};
+const fmtSize = bytes => {
+  const mb = (bytes || 0) / (1024 * 1024);
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} Go` : `${mb.toFixed(1)} Mo`;
+};
+const fmtMB = bytes => `${((bytes || 0) / (1024 * 1024)).toFixed(1)} Mo`;
+
+function toast(msg, err = false) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.className = 'toast' + (err ? ' err' : '');
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.style.display = 'none', 3200);
+}
+
+async function api(url, opts) {
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+const STATE = {
+  overview: null,
+  scatterPoints: [],
+  playlists: [],
+  selectedPlaylistId: null,
+  exPage: 1, exSort: 'artist', exDir: 'asc',
+  lastGenerated: null,
+};
+
+// Navigation & Theme
+$$('nav button').forEach(btn => btn.addEventListener('click', () => {
+  $$('nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  $$('.tab').forEach(t => t.classList.remove('active'));
+  $(`#tab-${btn.dataset.tab}`).classList.add('active');
+  if (btn.dataset.tab === 'overview') drawScatter();
+  if (btn.dataset.tab === 'explorer' && !$('#exBody').children.length) loadTracks();
+  if (btn.dataset.tab === 'playlists') loadPlaylists();
+}));
+
+$('#themeBtn').addEventListener('click', () => {
+  const html = document.documentElement;
+  const light = html.dataset.theme === 'dark';
+  html.dataset.theme = light ? 'light' : 'dark';
+  $('#themeBtn').textContent = light ? '🌙' : '☀️';
+  drawScatter();
+});
+$('#refreshBtn').addEventListener('click', () => initAll());
+
+// SVG Helpers
+function renderHistogram(el, items, color = 'var(--accent)') {
+  if (!items || !items.length) { el.innerHTML = '<div style="color:var(--muted)">Aucune donnée</div>'; return; }
+  const max = Math.max(1, ...items.map(i => i.count));
+  const w = 360, h = 165, padB = 34, padT = 16, padL = 8, padR = 8;
+  const bw = (w - padL - padR) / items.length;
+  let bars = '';
+  items.forEach((it, i) => {
+    const bh = ((h - padT - padB) * it.count) / max;
+    const x = padL + i * bw + 2;
+    const y = h - padB - bh;
+    const rw = Math.max(4, bw - 4);
+    bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${rw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${color}" opacity="0.88"><title>${esc(it.label)}: ${it.count}</title></rect>`;
+    if (it.count > 0 && items.length <= 12) {
+      bars += `<text x="${(x + rw/2).toFixed(1)}" y="${Math.max(11, y - 3).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="var(--muted)">${it.count}</text>`;
+    }
+    bars += `<text x="${(x + rw/2).toFixed(1)}" y="${h - padB + 12}" text-anchor="middle" font-size="8.5" fill="var(--muted)" transform="rotate(-28 ${(x+rw/2).toFixed(1)} ${h-padB+12})">${esc(it.label)}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto">${bars}</svg>`;
+}
+
+function renderRadar(el, vals, overlay = null) {
+  const axes = [
+    ['Énergie', vals.energy || 0],
+    ['Brillance', vals.brightness || 0],
+    ['Groove', vals.groove || 0],
+    ['Acoustique', vals.acousticness || 0],
+    ['Vocal', vals.vocalness || 0],
+    ['Densité', vals.onset_norm || 0],
+  ];
+  const cx = 130, cy = 120, R = 82;
+  let svg = '';
+  [0.25, 0.5, 0.75, 1].forEach(r => {
+    const pts = axes.map((_, i) => {
+      const a = -Math.PI/2 + (2*Math.PI*i)/axes.length;
+      return `${(cx + R*r*Math.cos(a)).toFixed(1)},${(cy + R*r*Math.sin(a)).toFixed(1)}`;
+    }).join(' ');
+    svg += `<polygon points="${pts}" fill="none" stroke="var(--border)" stroke-width="1"/>`;
+  });
+  axes.forEach(([lbl], i) => {
+    const a = -Math.PI/2 + (2*Math.PI*i)/axes.length;
+    const x2 = cx + R*Math.cos(a), y2 = cy + R*Math.sin(a);
+    const lx = cx + (R + 18)*Math.cos(a), ly = cy + (R + 14)*Math.sin(a);
+    svg += `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--border)"/>`;
+    svg += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="9.5" fill="var(--muted)">${lbl}</text>`;
+  });
+  const poly = (obj, color, dash = '') => {
+    const arr = [obj.energy||0, obj.brightness||0, obj.groove||0, obj.acousticness||0, obj.vocalness||0, obj.onset_norm||0];
+    const pts = arr.map((v, i) => {
+      const a = -Math.PI/2 + (2*Math.PI*i)/arr.length;
+      const rr = R * Math.max(0.04, Math.min(1, v));
+      return `${(cx + rr*Math.cos(a)).toFixed(1)},${(cy + rr*Math.sin(a)).toFixed(1)}`;
+    }).join(' ');
+    return `<polygon points="${pts}" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2" ${dash}/>`;
+  };
+  if (overlay) svg += poly(overlay, 'var(--muted)', 'stroke-dasharray="4 3"');
+  svg += poly(vals, 'var(--accent)');
+  el.innerHTML = `<svg viewBox="0 0 260 240" style="width:100%;max-width:255px;height:auto">${svg}</svg>`;
+}
+
+function renderCamelot(el, camMap) {
+  const cx = 125, cy = 120, rOut = 98, rMid = 66, rIn = 34;
+  const maxC = Math.max(1, ...Object.values(camMap || {}).map(x => x.count));
+  const arc = (r1, r2, a1, a2) => {
+    const x1 = cx + r2*Math.cos(a1), y1 = cy + r2*Math.sin(a1);
+    const x2 = cx + r2*Math.cos(a2), y2 = cy + r2*Math.sin(a2);
+    const x3 = cx + r1*Math.cos(a2), y3 = cy + r1*Math.sin(a2);
+    const x4 = cx + r1*Math.cos(a1), y4 = cy + r1*Math.sin(a1);
+    return `M${x1.toFixed(1)},${y1.toFixed(1)} A${r2},${r2} 0 0,1 ${x2.toFixed(1)},${y2.toFixed(1)} L${x3.toFixed(1)},${y3.toFixed(1)} A${r1},${r1} 0 0,0 ${x4.toFixed(1)},${y4.toFixed(1)} Z`;
+  };
+  let svg = '';
+  for (let n = 1; n <= 12; n++) {
+    const a1 = -Math.PI/2 + ((n - 1.5) * 2 * Math.PI) / 12;
+    const a2 = -Math.PI/2 + ((n - 0.5) * 2 * Math.PI) / 12;
+    const am = (a1 + a2) / 2;
+    [['B', rMid, rOut, 'var(--amber)'], ['A', rIn, rMid, 'var(--accent2)']].forEach(([letC, r1, r2, col]) => {
+      const code = `${n}${letC}`;
+      const info = camMap[code] || { camelot: code, key_name: code, count: 0 };
+      const op = info.count > 0 ? (0.18 + 0.78 * (info.count / maxC)) : 0.06;
+      const tx = cx + ((r1 + r2) / 2) * Math.cos(am);
+      const ty = cy + ((r1 + r2) / 2) * Math.sin(am);
+      svg += `<path d="${arc(r1, r2, a1, a2)}" fill="${col}" fill-opacity="${op.toFixed(2)}" stroke="var(--bg)" stroke-width="1.2"><title>${esc(info.key_name)} (${code}) : ${info.count} titres</title></path>`;
+      svg += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="8.5" font-weight="600" fill="var(--text)" pointer-events="none">${code}</text>`;
+    });
+  }
+  svg += `<text x="${cx}" y="${cy-4}" text-anchor="middle" font-size="8" fill="var(--amber)">Ext: Maj</text>`;
+  svg += `<text x="${cx}" y="${cy+8}" text-anchor="middle" font-size="8" fill="var(--accent2)">Int: Min</text>`;
+  el.innerHTML = `<svg viewBox="0 0 250 240" style="width:100%;max-width:245px;height:auto">${svg}</svg>`;
+}
+
+function renderFlowChart(tracks) {
+  const pts = tracks.filter(t => t.analyzed);
+  if (!pts.length) return '<div style="color:var(--muted);font-size:0.84rem;padding:12px 0">Aucun titre encore analysé audio dans cette playlist.</div>';
+  const w = 680, h = 150, padL = 34, padR = 36, padT = 14, padB = 22;
+  const n = tracks.length;
+  const xOf = i => padL + (n <= 1 ? (w - padL - padR)/2 : (i / (n - 1)) * (w - padL - padR));
+  const yE = e => padT + (1 - Math.max(0, Math.min(1, e))) * (h - padT - padB);
+  const yB = b => padT + (1 - Math.max(0, Math.min(1, (b - 55) / 135))) * (h - padT - padB);
+
+  let ePts = [], bPts = [], dots = '';
+  tracks.forEach((t, i) => {
+    if (!t.analyzed) return;
+    const x = xOf(i);
+    ePts.push(`${x.toFixed(1)},${yE(t.energy).toFixed(1)}`);
+    if (t.bpm > 0) bPts.push(`${x.toFixed(1)},${yB(t.bpm).toFixed(1)}`);
+    dots += `<circle cx="${x.toFixed(1)}" cy="${yE(t.energy).toFixed(1)}" r="3" fill="var(--accent)"><title>#${i+1} ${esc(t.artist)} - ${esc(t.title)} | ${t.bpm} BPM | Énerg ${t.energy}</title></circle>`;
+  });
+  let svg = `<line x1="${padL}" y1="${padT}" x2="${w-padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="3 3"/>`;
+  svg += `<line x1="${padL}" y1="${(padT+h-padB)/2}" x2="${w-padR}" y2="${(padT+h-padB)/2}" stroke="var(--border)" stroke-dasharray="3 3"/>`;
+  svg += `<line x1="${padL}" y1="${h-padB}" x2="${w-padR}" y2="${h-padB}" stroke="var(--border)"/>`;
+  if (ePts.length > 1) svg += `<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${ePts.join(' ')}"/>`;
+  if (bPts.length > 1) svg += `<polyline fill="none" stroke="var(--amber)" stroke-width="1.6" stroke-dasharray="4 2" points="${bPts.join(' ')}"/>`;
+  svg += dots;
+  svg += `<text x="4" y="${padT+4}" font-size="9" fill="var(--accent)">1.0</text><text x="4" y="${h-padB}" font-size="9" fill="var(--accent)">0.0</text>`;
+  svg += `<text x="${w-32}" y="${padT+4}" font-size="9" fill="var(--amber)">190</text><text x="${w-32}" y="${h-padB}" font-size="9" fill="var(--amber)">55</text>`;
+  svg += `<text x="${padL}" y="${h-4}" font-size="9" fill="var(--muted)">Courbe bleue : Énergie (0-1)  |  Pointillés ambre : BPM (55-190)</text>`;
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto">${svg}</svg>`;
+}
+
+// Interactive Scatter Plot
+const GENRE_COLORS = ['#58a6ff','#3fb950','#d29922','#f778ba','#a371f7','#ff7b72','#39c5cf','#e3b341'];
+const genreColorMap = {};
+function colorForPoint(p, mode) {
+  if (mode === 'mode') {
+    if (p.key_mode === 'major') return '#d29922';
+    if (p.key_mode === 'minor') return '#a371f7';
+    return '#58a6ff';
+  }
+  if (mode === 'energy') {
+    return p.energy < 0.35 ? '#58a6ff' : (p.energy < 0.65 ? '#3fb950' : '#f778ba');
+  }
+  const g = p.genre || 'Autre';
+  if (!genreColorMap[g]) genreColorMap[g] = GENRE_COLORS[Object.keys(genreColorMap).length % GENRE_COLORS.length];
+  return genreColorMap[g];
+}
+
+let scatterScreenPts = [];
+function drawScatter() {
+  const canvas = $('#scatterCanvas');
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+  const padL = 42, padR = 16, padT = 14, padB = 30;
+  const xKey = $('#scX').value, yKey = $('#scY').value, cMode = $('#scColor').value;
+  const cs = getComputedStyle(document.documentElement);
+  const colBorder = cs.getPropertyValue('--border').trim();
+  const colMuted = cs.getPropertyValue('--muted').trim();
+
+  ctx.clearRect(0, 0, W, H);
+  const pts = STATE.scatterPoints;
+  if (!pts.length) {
+    ctx.fillStyle = colMuted; ctx.font = '13px system-ui';
+    ctx.fillText('Aucun titre analysé pour afficher la carte.', 20, H / 2);
+    return;
+  }
+  const xRange = xKey === 'bpm' ? [55, 190] : [0, 1];
+  const yRange = yKey === 'bpm' ? [55, 190] : [0, 1];
+  const mapX = v => padL + ((Math.max(xRange[0], Math.min(xRange[1], v)) - xRange[0]) / (xRange[1] - xRange[0])) * (W - padL - padR);
+  const mapY = v => H - padB - ((Math.max(yRange[0], Math.min(yRange[1], v)) - yRange[0]) / (yRange[1] - yRange[0])) * (H - padT - padB);
+
+  // Grid lines
+  ctx.strokeStyle = colBorder; ctx.lineWidth = 1;
+  ctx.fillStyle = colMuted; ctx.font = '10px system-ui';
+  for (let i = 0; i <= 4; i++) {
+    const xv = xRange[0] + (xRange[1] - xRange[0]) * (i / 4);
+    const yv = yRange[0] + (yRange[1] - yRange[0]) * (i / 4);
+    const x = mapX(xv), y = mapY(yv);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText(xKey === 'bpm' ? Math.round(xv) : xv.toFixed(2), x - 10, H - 10);
+    ctx.fillText(yKey === 'bpm' ? Math.round(yv) : yv.toFixed(2), 6, y + 3);
+  }
+
+  scatterScreenPts = [];
+  for (const p of pts) {
+    if ((xKey === 'bpm' || yKey === 'bpm') && (!p.bpm || p.bpm <= 0)) continue;
+    const sx = mapX(p[xKey] || 0), sy = mapY(p[yKey] || 0);
+    scatterScreenPts.push({ sx, sy, p });
+    ctx.fillStyle = colorForPoint(p, cMode);
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath(); ctx.arc(sx, sy, 3.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function findNearestPoint(ev) {
+  const rect = $('#scatterCanvas').getBoundingClientRect();
+  const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+  let best = null, bestD = 12 * 12;
+  for (const it of scatterScreenPts) {
+    const d = (it.sx - mx) ** 2 + (it.sy - my) ** 2;
+    if (d < bestD) { bestD = d; best = it.p; }
+  }
+  return best;
+}
+
+$('#scatterCanvas').addEventListener('mousemove', ev => {
+  const p = findNearestPoint(ev);
+  const tip = $('#tooltip');
+  if (!p) { tip.style.display = 'none'; return; }
+  tip.innerHTML = `<strong>${esc(p.artist)}</strong> — ${esc(p.title)}<br>
+    <span style="color:var(--muted)">${esc(p.genre || '-')} • ${p.year || '-'}</span><br>
+    BPM: <b>${p.bpm}</b> | Énerg: <b>${p.energy}</b> | ${p.key_name ? `${esc(p.key_name)} (${esc(p.camelot)})` : '-'}<br>
+    <span style="color:var(--muted)">Acoust: ${p.acousticness} | Vocal: ${p.vocalness}</span>`;
+  tip.style.left = Math.min(window.innerWidth - 310, ev.clientX + 14) + 'px';
+  tip.style.top = Math.min(window.innerHeight - 110, ev.clientY + 14) + 'px';
+  tip.style.display = 'block';
+});
+$('#scatterCanvas').addEventListener('mouseleave', () => { $('#tooltip').style.display = 'none'; });
+$('#scatterCanvas').addEventListener('click', ev => {
+  const p = findNearestPoint(ev);
+  if (p) openSimilarModal(p.path);
+});
+['scX','scY','scColor'].forEach(id => $(`#${id}`).addEventListener('change', drawScatter));
+window.addEventListener('resize', drawScatter);
+
+// Similar modal
+async function openSimilarModal(path) {
+  $('#simModal').innerHTML = '<div style="padding:20px;color:var(--muted)">Recherche des titres acoustiquement proches…</div>';
+  $('#simModalBg').classList.add('open');
+  try {
+    const data = await api(`/api/similar?path=${encodeURIComponent(path)}&limit=18`);
+    const s = data.seed;
+    let rows = data.similar.map((t, i) => `<tr>
+      <td class="num">${i+1}</td>
+      <td><b>${esc(t.artist)}</b></td>
+      <td>${esc(t.title)}</td>
+      <td>${esc(t.genre || '-')}</td>
+      <td class="num">${t.bpm || '-'}</td>
+      <td>${t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
+      <td class="num">${t.similarity}%</td>
+    </tr>`).join('');
+    $('#simModal').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h2 style="margin:0">Titres similaires à « ${esc(s.artist)} — ${esc(s.title)} »</h2>
+        <button class="btn sm" onclick="$('#simModalBg').classList.remove('open')">Fermer</button>
+      </div>
+      <div style="font-size:0.83rem;color:var(--muted);margin-bottom:12px">
+        ${esc(s.album)} (${s.year||'-'}) • ${esc(s.genre||'-')} • ${s.bpm} BPM • Énergie ${s.energy} • ${s.key_name||'-'} ${s.camelot?`(${s.camelot})`:''}
+      </div>
+      ${data.note ? `<div style="color:var(--amber)">${esc(data.note)}</div>` : `
+      <div class="scroll-x"><table><thead><tr><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Proximité</th></tr></thead><tbody>${rows}</tbody></table></div>`}
+    `;
+  } catch (e) {
+    $('#simModal').innerHTML = `<div style="color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+$('#simModalBg').addEventListener('click', ev => { if (ev.target === $('#simModalBg')) $('#simModalBg').classList.remove('open'); });
+
+// Load Overview
+async function loadOverview() {
+  const data = await api('/api/overview');
+  STATE.overview = data;
+  const st = data.stats;
+  const pctAn = st.total ? (st.analyzed * 100 / st.total) : 0;
+  const pctV2 = st.total ? (st.analyzed_v2 * 100 / st.total) : 0;
+  $('#statusPill').textContent = `${st.analyzed.toLocaleString('fr-FR')} / ${st.total.toLocaleString('fr-FR')} analysés (${pctAn.toFixed(1)}%)`;
+
+  $('#kpiGrid').innerHTML = `
+    <div class="card kpi">
+      <div class="label">Titres indexés</div>
+      <div class="val">${st.total.toLocaleString('fr-FR')}</div>
+      <div class="sub">${st.artists.toLocaleString('fr-FR')} artistes • ${st.albums.toLocaleString('fr-FR')} albums</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Analyse audio</div>
+      <div class="val">${st.analyzed.toLocaleString('fr-FR')}</div>
+      <div class="sub">v2 enrichi : ${st.analyzed_v2.toLocaleString('fr-FR')} (${pctV2.toFixed(1)}%)</div>
+      <div class="progress-track"><div class="progress-fill" style="width:${pctAn.toFixed(1)}%"></div></div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Volume &amp; Durée</div>
+      <div class="val">${fmtSize(st.total_size)}</div>
+      <div class="sub">${fmtDur(st.total_duration)} de musique</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Playlists en base</div>
+      <div class="val">${st.playlists}</div>
+      <div class="sub">Prêtes à explorer / exporter</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Tempo &amp; Énergie moy.</div>
+      <div class="val">${st.avg_bpm || '-'} BPM</div>
+      <div class="sub">Énergie ${st.avg_energy} • ${st.avg_lufs} LUFS</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">Texture moyenne (v2)</div>
+      <div class="val">${st.analyzed_v2 ? `Acoust. ${st.avg_acoustic}` : '-'}</div>
+      <div class="sub">${st.analyzed_v2 ? `Vocal ${st.avg_vocal} • Crête ${st.avg_crest} dB` : 'En attente d’analyses v2'}</div>
+    </div>
+  `;
+
+  renderCamelot($('#camelotSvg'), data.camelot);
+  renderRadar($('#radarSvg'), {
+    energy: st.avg_energy, brightness: st.avg_brightness, groove: st.avg_groove,
+    acousticness: st.avg_acoustic, vocalness: st.avg_vocal,
+    onset_norm: Math.min(1, (st.avg_onset || 0) / 5.5),
+  });
+  $('#spectralBar').innerHTML = `Spectre moyen : <b>Basses ${(st.avg_bass*100).toFixed(1)}%</b> • <b>Médiums ${(st.avg_mid*100).toFixed(1)}%</b> • <b>Aigus ${(st.avg_treble*100).toFixed(1)}%</b>`;
+  renderHistogram($('#bpmHistSvg'), data.bpm_hist, 'var(--accent)');
+  renderHistogram($('#energyHistSvg'), data.energy_hist, 'var(--green)');
+  renderHistogram($('#decadeHistSvg'), data.decades, 'var(--accent2)');
+
+  const maxG = Math.max(1, ...data.top_genres.map(g => g.count));
+  $('#genresList').innerHTML = data.top_genres.map(g => `
+    <div class="bar-row clickable" data-genre="${esc(g.genre)}">
+      <div class="bar-name" title="${esc(g.genre)}">${esc(g.genre)}</div>
+      <div class="bar-bg"><div class="bar-fg" style="width:${(g.count*100/maxG).toFixed(1)}%"></div></div>
+      <div class="bar-cnt">${g.count}</div>
+    </div>`).join('');
+  $$('#genresList .bar-row').forEach(r => r.addEventListener('click', () => {
+    $('#exGenre').value = r.dataset.genre;
+    STATE.exPage = 1;
+    $$('nav button').find(b => b.dataset.tab === 'explorer').click();
+    loadTracks();
+  }));
+
+  // Populate genre & mood selects
+  const curG = $('#exGenre').value;
+  $('#exGenre').innerHTML = '<option value="">Tous les genres</option>' + data.genres.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+  $('#exGenre').value = curG;
+
+  $('#gMood').innerHTML = data.moods.map(m => `<option value="${esc(m.key)}">${esc(m.label)} — ${esc(m.description)}</option>`).join('');
+
+  // Load scatter
+  const sc = await api('/api/scatter?limit=1800');
+  STATE.scatterPoints = sc.points;
+  $('#scatterInfo').textContent = `${sc.sampled.toLocaleString('fr-FR')} points affichés (sur ${sc.total.toLocaleString('fr-FR')} titres analysés). Survolez pour inspecter, cliquez pour trouver les similaires.`;
+  drawScatter();
+}
+
+// Explorer
+async function loadTracks() {
+  const qs = new URLSearchParams({
+    q: $('#exQ').value.trim(),
+    genre: $('#exGenre').value,
+    bpm_min: $('#exBpmMin').value,
+    bpm_max: $('#exBpmMax').value,
+    mode: $('#exMode').value,
+    analyzed: $('#exAnalyzed').value,
+    unused: $('#exUnused').value,
+    sort: STATE.exSort,
+    dir: STATE.exDir,
+    page: String(STATE.exPage),
+    per_page: '50',
+  });
+  const data = await api('/api/tracks?' + qs.toString());
+  $('#exBody').innerHTML = data.tracks.map(t => `<tr>
+    <td><b>${esc(t.artist)}</b></td>
+    <td>${esc(t.title)}</td>
+    <td style="color:var(--muted)">${esc(t.album)}</td>
+    <td>${esc(t.genre || '-')}</td>
+    <td class="num">${t.year || '-'}</td>
+    <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
+    <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
+    <td>${t.analyzed ? `<span class="ener-meter"><span class="ener-bg"><span class="ener-fg" style="width:${(t.energy*100).toFixed(0)}%"></span></span>${t.energy.toFixed(2)}</span>` : '<span style="color:var(--muted)">-</span>'}</td>
+    <td class="num">${fmtDur(t.duration)}</td>
+    <td>${t.analyzed ? `<button class="btn sm" onclick="openSimilarModal(${JSON.stringify(t.path)})">Radio</button>` : ''}</td>
+  </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
+
+  $('#exCount').textContent = `${data.total.toLocaleString('fr-FR')} titre(s) trouvé(s)`;
+  $('#exPageInfo').textContent = `Page ${data.page} / ${data.pages}`;
+  $('#exPrev').disabled = data.page <= 1;
+  $('#exNext').disabled = data.page >= data.pages;
+}
+
+$('#exSearchBtn').addEventListener('click', () => { STATE.exPage = 1; loadTracks(); });
+$('#exQ').addEventListener('keydown', e => { if (e.key === 'Enter') { STATE.exPage = 1; loadTracks(); } });
+$('#exResetBtn').addEventListener('click', () => {
+  ['exQ','exGenre','exBpmMin','exBpmMax','exMode','exAnalyzed','exUnused'].forEach(id => $(`#${id}`).value = '');
+  STATE.exPage = 1; loadTracks();
+});
+$('#exPrev').addEventListener('click', () => { if (STATE.exPage > 1) { STATE.exPage--; loadTracks(); } });
+$('#exNext').addEventListener('click', () => { STATE.exPage++; loadTracks(); });
+$$('#tab-explorer th.sortable').forEach(th => th.addEventListener('click', () => {
+  const s = th.dataset.sort;
+  if (STATE.exSort === s) STATE.exDir = STATE.exDir === 'asc' ? 'desc' : 'asc';
+  else { STATE.exSort = s; STATE.exDir = 'asc'; }
+  STATE.exPage = 1; loadTracks();
+}));
+
+// Playlists
+async function loadPlaylists() {
+  const data = await api('/api/playlists');
+  STATE.playlists = data.playlists;
+  $('#plTotalBadge').textContent = data.playlists.length;
+  $('#gSeedPlaylist').innerHTML = data.playlists.map(p => `<option value="${p.id}">${esc(p.name)} (${p.track_count} titres)</option>`).join('');
+  renderPlaylistList();
+}
+
+function renderPlaylistList() {
+  const q = ($('#plFilter').value || '').toLowerCase();
+  const list = STATE.playlists.filter(p => p.name.toLowerCase().includes(q));
+  $('#plList').innerHTML = list.map(p => `
+    <div class="pl-item ${p.id === STATE.selectedPlaylistId ? 'active' : ''}" data-id="${p.id}">
+      <div class="pl-title"><span>${esc(p.name)}</span><span class="badge">${esc(p.kind)}</span></div>
+      <div class="pl-meta">${p.track_count} titres • ${fmtDur(p.total_duration)} • ${fmtMB(p.total_size)}${p.analyzed_count > 0 ? ` • ${Math.round(p.avg_bpm)} BPM • énerg ${p.avg_energy.toFixed(2)}` : ''}</div>
+    </div>`).join('') || '<div style="color:var(--muted)">Aucune playlist</div>';
+  $$('#plList .pl-item').forEach(el => el.addEventListener('click', () => selectPlaylist(Number(el.dataset.id))));
+}
+$('#plFilter').addEventListener('input', renderPlaylistList);
+
+async function selectPlaylist(id) {
+  STATE.selectedPlaylistId = id;
+  renderPlaylistList();
+  $('#plDetail').innerHTML = '<div style="color:var(--muted);padding:24px">Chargement de la playlist…</div>';
+  const d = await api(`/api/playlists/${id}`);
+  const p = d.playlist;
+  const globalSt = STATE.overview ? STATE.overview.stats : null;
+  const globalRadar = globalSt ? {
+    energy: globalSt.avg_energy, brightness: globalSt.avg_brightness, groove: globalSt.avg_groove,
+    acousticness: globalSt.avg_acoustic, vocalness: globalSt.avg_vocal,
+    onset_norm: Math.min(1, (globalSt.avg_onset || 0) / 5.5),
+  } : null;
+
+  const rows = d.tracks.map((t, i) => `<tr>
+    <td class="num">${i+1}</td>
+    <td><b>${esc(t.artist)}</b></td>
+    <td>${esc(t.title)}</td>
+    <td>${esc(t.genre || '-')}</td>
+    <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
+    <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
+    <td class="num">${t.analyzed ? t.energy.toFixed(2) : '-'}</td>
+    <td class="num">${fmtDur(t.duration)}</td>
+  </tr>`).join('');
+
+  $('#plDetail').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+      <div>
+        <h2 style="margin:0">${esc(p.name)} <span class="badge">${esc(p.kind)}</span></h2>
+        <div style="font-size:0.84rem;color:var(--muted);margin-top:4px">
+          ${p.track_count} titres (${p.analyzed_count} analysés) • ${fmtDur(p.total_duration)} • <b>${fmtMB(p.total_size)}</b>
+          ${p.analyzed_count > 0 ? ` • moy. <b>${Math.round(p.avg_bpm)} BPM</b> • énerg <b>${p.avg_energy.toFixed(2)}</b>` : ''}
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn sm primary" href="/api/playlists/${p.id}/m3u8?relative=1" download>↓ M3U8 (relatif)</a>
+        <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=0" download>↓ M3U8 (absolu)</a>
+        <button class="btn sm" id="plRadioBtn">Créer similaire</button>
+        <button class="btn sm danger" id="plDelBtn">Supprimer</button>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:center;margin-bottom:14px">
+      <div>
+        <div style="font-size:0.82rem;font-weight:600;margin-bottom:4px">Courbe de progression (Énergie &amp; BPM)</div>
+        ${renderFlowChart(d.tracks)}
+      </div>
+      <div style="text-align:center">
+        <div style="font-size:0.82rem;font-weight:600;margin-bottom:4px">Profil vs bibliothèque</div>
+        <div id="plRadarBox"></div>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+      ${d.top_genres.map(g => `<span class="pill">${esc(g.genre)} : ${g.count}</span>`).join('')}
+    </div>
+    <div class="scroll-x"><table>
+      <thead><tr><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  `;
+  renderRadar($('#plRadarBox'), d.radar, globalRadar);
+
+  $('#plRadioBtn').addEventListener('click', () => {
+    $('#gMode').value = 'similar';
+    updateGenFields();
+    $('#gSeedType').value = 'playlist';
+    updateGenFields();
+    $('#gSeedPlaylist').value = String(p.id);
+    $$('nav button').find(b => b.dataset.tab === 'generator').click();
+  });
+  $('#plDelBtn').addEventListener('click', async () => {
+    if (!confirm(`Supprimer « ${p.name} » de la base SQLite ? (Les fichiers MP3 ne sont pas touchés.)`)) return;
+    await api(`/api/playlists/${p.id}`, { method: 'DELETE' });
+    toast(`Playlist « ${p.name} » supprimée.`);
+    STATE.selectedPlaylistId = null;
+    $('#plDetail').innerHTML = '<div style="color:var(--muted);padding:30px;text-align:center">Playlist supprimée.</div>';
+    loadPlaylists(); loadOverview();
+  });
+}
+
+// Generator
+function updateGenFields() {
+  const m = $('#gMode').value;
+  $('#fMood').style.display = m === 'mood' ? '' : 'none';
+  $('#fSeedType').style.display = m === 'similar' ? '' : 'none';
+  $('#customFields').style.display = m === 'custom' ? '' : 'none';
+  $('#commonFilters').style.display = m === 'similar' ? 'none' : '';
+  const st = $('#gSeedType').value;
+  $('#fSeedPlaylist').style.display = (m === 'similar' && st === 'playlist') ? '' : 'none';
+  $('#fSeedQuery').style.display = (m === 'similar' && (st === 'artist' || st === 'track')) ? '' : 'none';
+}
+$('#gMode').addEventListener('change', updateGenFields);
+$('#gSeedType').addEventListener('change', updateGenFields);
+$('#gGoalType').addEventListener('change', () => {
+  const t = $('#gGoalType').value;
+  $('#gGoalValue').value = t === 'mb' ? 700 : (t === 'count' ? 25 : 60);
+});
+
+$('#gRunBtn').addEventListener('click', async () => {
+  const body = {
+    mode: $('#gMode').value,
+    mood: $('#gMood').value,
+    seed_type: $('#gSeedType').value,
+    seed_playlist_id: $('#gSeedPlaylist').value,
+    seed_query: $('#gSeedQuery').value,
+    goal_type: $('#gGoalType').value,
+    goal_value: Number($('#gGoalValue').value || 60),
+    max_artist: Number($('#gMaxArtist').value || 0),
+    order_mode: $('#gOrder').value,
+    exclude_used: $('#gExcludeUsed').checked,
+    genres: $('#gGenres').value,
+    year_min: $('#gYearMin').value,
+    year_max: $('#gYearMax').value,
+    bpm_min: $('#gBpmMin').value, bpm_max: $('#gBpmMax').value,
+    energy_min: $('#gEMin').value, energy_max: $('#gEMax').value,
+    vocal_min: $('#gVMin').value, vocal_max: $('#gVMax').value,
+    acoustic_min: $('#gAMin').value, key_mode: $('#gKeyMode').value,
+  };
+  try {
+    const res = await api('/api/generate', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+    });
+    STATE.lastGenerated = res;
+    renderGeneratedResult(res);
+  } catch (e) {
+    toast(e.message, true);
+  }
+});
+
+function renderGeneratedResult(res) {
+  const card = $('#genResultCard');
+  card.style.display = 'block';
+  const s = res.summary;
+  if (!res.tracks.length) {
+    card.innerHTML = '<div style="color:var(--amber)">Aucun titre ne correspond à ces critères.</div>';
+    return;
+  }
+  const rows = res.tracks.map((t, i) => `<tr>
+    <td class="num">${i+1}</td>
+    <td><b>${esc(t.artist)}</b></td>
+    <td>${esc(t.title)}</td>
+    <td>${esc(t.genre || '-')}</td>
+    <td class="num">${t.bpm || '-'}</td>
+    <td>${t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
+    <td class="num">${t.energy.toFixed(2)}</td>
+    <td class="num">${fmtDur(t.duration)}</td>
+  </tr>`).join('');
+  card.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <div>
+        <h2 style="margin:0">Aperçu (${s.count} titres — ${fmtDur(s.total_duration)} — ${fmtMB(s.total_size)})</h2>
+        <div style="font-size:0.83rem;color:var(--muted)">Moyenne : ${s.avg_bpm} BPM • Énergie ${s.avg_energy}</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input type="text" id="gSaveName" placeholder="Nom de la playlist (ex. Patrick36)" value="Nouvelle playlist">
+        <button class="btn primary" id="gSaveBtn">Enregistrer en base</button>
+      </div>
+    </div>
+    <div style="margin-bottom:12px">${renderFlowChart(res.tracks)}</div>
+    <div class="scroll-x"><table>
+      <thead><tr><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  `;
+  $('#gSaveBtn').addEventListener('click', async () => {
+    const name = $('#gSaveName').value.trim();
+    if (!name) return toast('Indiquez un nom de playlist.', true);
+    try {
+      const saved = await api('/api/playlists/save', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          name,
+          kind: res.kind,
+          order_mode: res.order_mode,
+          params: res.params,
+          track_paths: res.tracks.map(t => t.path),
+        }),
+      });
+      toast(`Playlist « ${saved.name} » enregistrée (${saved.track_count} titres) !`);
+      loadPlaylists(); loadOverview();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
+}
+
+async function initAll() {
+  try {
+    await Promise.all([loadOverview(), loadPlaylists()]);
+    updateGenFields();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+initAll();
+</script>
+</body>
+</html>

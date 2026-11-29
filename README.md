@@ -21,12 +21,17 @@ Générateur de playlists musicales intelligentes **100 % local** (sans aucune d
   - **Mode sur-mesure** (BPM, énergie, timbre, genre, décennie),
   - **Mixage intelligent** : limite max par artiste, anti-doublons consécutifs, enchaînement fluide (transitions douces BPM/énergie) ou montée/descente progressive.
 - **Export `.m3u8` (UTF-8)** avec chemins absolus ou relatifs (VLC, Navidrome, MPD, Jellyfin, autoradio…).
+- **Interface web locale (`smartpl web`)** : tableau de bord graphique (nuage de points BPM/énergie interactif, roue de Camelot, profil radar, histogrammes), explorateur des pistes, analyse des playlists (courbes BPM/énergie), et générateur visuel — 100 % hors-ligne sans aucune dépendance.
 
 ## Utilisation
 
 ```bash
-# Lancer l'assistant interactif
+# Lancer l'assistant interactif dans le terminal
 smartpl
+
+# Lancer l'interface web locale (http://127.0.0.1:8765)
+smartpl web
+smartpl web --port 8080 --no-open
 
 # Indexer / mettre à jour la bibliothèque NAS (playlists en priorité ou uniquement)
 smartpl index --playlists-first --workers 10

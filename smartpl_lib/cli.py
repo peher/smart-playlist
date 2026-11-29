@@ -40,6 +40,7 @@ from .engine import (
     search_tracks,
 )
 from .m3u import ImportReport, import_m3u_path, write_m3u8
+from .web import serve_web
 
 USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
 
@@ -1074,6 +1075,7 @@ def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, w
         print("  6) Indexer / mettre à jour la bibliothèque")
         print("  7) Statistiques de la bibliothèque")
         print("  8) Sauvegarder la base SQLite (backup)")
+        print("  9) Ouvrir l'interface web locale (http://127.0.0.1:8765)")
         print("  0) Quitter")
 
         choice = ask("Votre choix", "1")
@@ -1129,6 +1131,9 @@ def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, w
                 print(green(f"\nSauvegarde effectuée : {written} ({fmt_size_mb(size_b)})"))
             except OSError as exc:
                 print(red(f"\nErreur de sauvegarde : {exc}"))
+        elif choice == "9":
+            actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or db_path
+            serve_web(db_path=actual_db, library_dir=library_dir, open_browser=True)
         elif choice in ("0", "q", "quit", "exit"):
             print("À bientôt !")
             return 0
@@ -1173,6 +1178,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_bak = sub.add_parser("backup", help="Créer une sauvegarde à chaud de la base SQLite (fichier ou dossier)")
     p_bak.add_argument("destination", help="Fichier .db ou dossier de destination (ex. /stock/backups)")
+
+    p_web = sub.add_parser("web", help="Lancer l'interface web graphique locale (tableau de bord, explorateur, playlists)")
+    p_web.add_argument("--host", default="127.0.0.1", help="Adresse d'écoute (défaut : 127.0.0.1)")
+    p_web.add_argument("--port", type=int, default=8765, help="Port HTTP (défaut : 8765)")
+    p_web.add_argument("--no-open", action="store_true", help="Ne pas ouvrir le navigateur automatiquement")
 
     p_imp = sub.add_parser("import", help="Importer un fichier .m3u/.m3u8 ou un dossier de playlists en base")
     p_imp.add_argument("path", help="Fichier .m3u/.m3u8 ou dossier contenant des playlists")
@@ -1246,6 +1256,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(red(f"Erreur de sauvegarde : {exc}"), file=sys.stderr)
                 return 1
             return 0
+        if args.cmd == "web":
+            actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or args.db
+            conn.close()
+            return serve_web(
+                db_path=actual_db,
+                library_dir=args.library,
+                host=args.host,
+                port=args.port,
+                open_browser=not args.no_open,
+            )
         if args.cmd == "import":
             try:
                 reports = import_m3u_path(conn, args.path, library_dir=args.library, name=args.name)

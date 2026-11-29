@@ -277,6 +277,75 @@ def main() -> None:
         res_path = _maybe_migrate_legacy_db(mig_new, legacy_path=mig_old)
         assert res_path == os.path.abspath(mig_new) and os.path.isfile(mig_new) and not os.path.exists(mig_old)
 
+        # Test local web dashboard & REST API (ephemeral port)
+        import json, threading, urllib.request
+        from smartpl_lib.web import create_server
+
+        srv = create_server(db_path=db_path, library_dir=lib, host="127.0.0.1", port=0)
+        port = srv.server_address[1]
+        t_srv = threading.Thread(target=srv.serve_forever, daemon=True)
+        t_srv.start()
+        try:
+            base_url = f"http://127.0.0.1:{port}"
+            html_body = urllib.request.urlopen(f"{base_url}/").read().decode("utf-8")
+            assert "smart-playlist" in html_body and "scatterCanvas" in html_body
+
+            ov = json.loads(urllib.request.urlopen(f"{base_url}/api/overview").read().decode("utf-8"))
+            assert ov["stats"]["total"] == 8 and ov["stats"]["analyzed_v2"] == 8 and len(ov["moods"]) == 7
+
+            sc = json.loads(urllib.request.urlopen(f"{base_url}/api/scatter").read().decode("utf-8"))
+            assert sc["sampled"] == 8
+
+            tr_res = json.loads(urllib.request.urlopen(f"{base_url}/api/tracks?q=noir").read().decode("utf-8"))
+            assert tr_res["total"] == 2
+
+            sim_res = json.loads(
+                urllib.request.urlopen(
+                    f"{base_url}/api/similar?path={urllib.request.quote(by_title['Groove Machine'].path)}"
+                ).read().decode("utf-8")
+            )
+            assert len(sim_res["similar"]) >= 5
+
+            pls_res = json.loads(urllib.request.urlopen(f"{base_url}/api/playlists").read().decode("utf-8"))
+            assert len(pls_res["playlists"]) >= 3
+            first_pid = pls_res["playlists"][0]["id"]
+            pl_det = json.loads(urllib.request.urlopen(f"{base_url}/api/playlists/{first_pid}").read().decode("utf-8"))
+            assert len(pl_det["tracks"]) == pls_res["playlists"][0]["track_count"]
+
+            m3u_dl = urllib.request.urlopen(f"{base_url}/api/playlists/{first_pid}/m3u8?relative=1").read().decode("utf-8")
+            assert m3u_dl.startswith("#EXTM3U\n")
+
+            req_gen = urllib.request.Request(
+                f"{base_url}/api/generate",
+                data=json.dumps({"mode": "mood", "mood": "energique", "goal_type": "count", "goal_value": 3, "max_artist": 1}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            gen_res = json.loads(urllib.request.urlopen(req_gen).read().decode("utf-8"))
+            assert gen_res["summary"]["count"] == 3
+
+            req_save = urllib.request.Request(
+                f"{base_url}/api/playlists/save",
+                data=json.dumps({
+                    "name": "Web Test PL",
+                    "kind": "mood",
+                    "order_mode": "flow",
+                    "params": gen_res["params"],
+                    "track_paths": [t["path"] for t in gen_res["tracks"]],
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            saved_web = json.loads(urllib.request.urlopen(req_save).read().decode("utf-8"))
+            assert saved_web["track_count"] == 3
+
+            req_del = urllib.request.Request(f"{base_url}/api/playlists/{saved_web['id']}", method="DELETE")
+            del_res = json.loads(urllib.request.urlopen(req_del).read().decode("utf-8"))
+            assert del_res["deleted"] == saved_web["id"]
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
         # Interactive smoke test (status + quit)
         p_int = subprocess.run(base_cmd, input="7\n0\n", capture_output=True, text=True, check=True)
         assert "Statistiques de la bibliothèque" in p_int.stdout
