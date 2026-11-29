@@ -638,6 +638,9 @@ def analyze_audio(path: str, duration: Optional[float] = None, sample_sec: int =
         check=False,
     )
     stderr_text = proc.stderr.decode("utf-8", errors="replace")
+    # Fallback to start-of-file single pass if VBR duration header lied and multi-segment seek hit EOF
+    if n_segments == 3 and len(proc.stdout) < 4000:
+        return analyze_audio(path, duration=None, sample_sec=sample_sec)
     if proc.returncode != 0 and not stderr_text and not proc.stdout:
         raise RuntimeError(f"ffmpeg failed on {path} (rc={proc.returncode})")
 

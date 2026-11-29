@@ -300,6 +300,14 @@ def _query_tracks(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Dic
     bpm_max = _opt_float("bpm_max")
     e_min = _opt_float("e_min")
     e_max = _opt_float("e_max")
+    b_min = _opt_float("b_min")
+    b_max = _opt_float("b_max")
+    a_min = _opt_float("a_min")
+    a_max = _opt_float("a_max")
+    v_min = _opt_float("v_min")
+    v_max = _opt_float("v_max")
+    y_min = _opt_float("year_min")
+    y_max = _opt_float("year_max")
 
     where: List[str] = []
     args: List[Any] = []
@@ -329,6 +337,30 @@ def _query_tracks(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Dic
     if e_max is not None:
         where.append("analyzed = 1 AND energy <= ?")
         args.append(e_max)
+    if b_min is not None:
+        where.append("analyzed = 1 AND brightness >= ?")
+        args.append(b_min)
+    if b_max is not None:
+        where.append("analyzed = 1 AND brightness <= ?")
+        args.append(b_max)
+    if a_min is not None:
+        where.append("analyzed = 1 AND analysis_version >= ? AND acousticness >= ?")
+        args.extend([ANALYSIS_VERSION, a_min])
+    if a_max is not None:
+        where.append("analyzed = 1 AND analysis_version >= ? AND acousticness <= ?")
+        args.extend([ANALYSIS_VERSION, a_max])
+    if v_min is not None:
+        where.append("analyzed = 1 AND analysis_version >= ? AND vocalness >= ?")
+        args.extend([ANALYSIS_VERSION, v_min])
+    if v_max is not None:
+        where.append("analyzed = 1 AND analysis_version >= ? AND vocalness <= ?")
+        args.extend([ANALYSIS_VERSION, v_max])
+    if y_min is not None:
+        where.append("year IS NOT NULL AND year >= ?")
+        args.append(int(y_min))
+    if y_max is not None:
+        where.append("year IS NOT NULL AND year <= ?")
+        args.append(int(y_max))
     if unused_f == "1":
         where.append("NOT EXISTS (SELECT 1 FROM playlist_tracks pt WHERE pt.track_path = tracks.path)")
     elif unused_f == "0":
@@ -357,12 +389,33 @@ def _query_tracks(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Dic
             args + [per_page, offset],
         ).fetchall()
 
+    page_dicts = [_track_to_dict(_row_to_track(r)) for r in page_rows]
+    # Attach playlist membership names for the star indicator (1 fast query per page)
+    if page_dicts:
+        paths = [d["path"] for d in page_dicts]
+        placeholders = ",".join("?" for _ in paths)
+        pl_rows = conn.execute(
+            f"""
+            SELECT pt.track_path, p.name
+            FROM playlist_tracks pt
+            JOIN playlists p ON p.id = pt.playlist_id
+            WHERE pt.track_path IN ({placeholders})
+            ORDER BY p.name ASC
+            """,
+            tuple(paths),
+        ).fetchall()
+        pl_map: Dict[str, List[str]] = {}
+        for pr in pl_rows:
+            pl_map.setdefault(pr["track_path"], []).append(pr["name"])
+        for d in page_dicts:
+            d["playlists"] = pl_map.get(d["path"], [])
+
     return {
         "total": total,
         "page": page,
         "per_page": per_page,
         "pages": max(1, (total + per_page - 1) // per_page),
-        "tracks": [_track_to_dict(_row_to_track(r)) for r in page_rows],
+        "tracks": page_dicts,
     }
 
 

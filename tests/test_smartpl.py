@@ -310,6 +310,11 @@ def main() -> None:
 
             tr_res = json.loads(urllib.request.urlopen(f"{base_url}/api/tracks?q=noir").read().decode("utf-8"))
             assert tr_res["total"] == 2
+            assert any(len(t.get("playlists") or []) >= 1 for t in tr_res["tracks"]), tr_res["tracks"]
+
+            # Test new acoustic filters on /api/tracks (energy, year, vocal/acoustic)
+            tr_ef = json.loads(urllib.request.urlopen(f"{base_url}/api/tracks?e_min=0.3&e_max=1.0&year_min=1990&year_max=2010").read().decode("utf-8"))
+            assert tr_ef["total"] >= 1 and all(0.3 <= t["energy"] <= 1.0 and 1990 <= t["year"] <= 2010 for t in tr_ef["tracks"]), tr_ef
 
             sim_res = json.loads(
                 urllib.request.urlopen(

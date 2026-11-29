@@ -154,13 +154,15 @@ th.sortable { cursor: pointer; }
 th.sortable:hover { color: var(--accent); }
 tr:hover td { background: var(--surface2); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
-.ener-meter { display: inline-flex; align-items: center; gap: 6px; }
-.ener-bg { width: 54px; height: 7px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
-.ener-fg { height: 100%; background: linear-gradient(90deg, var(--accent), var(--amber), var(--rose)); }
+.ener-meter { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ener-bg { display: inline-block; width: 54px; height: 7px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+.ener-fg { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--amber), var(--rose)); }
 .badge {
-  display: inline-block; padding: 2px 7px; border-radius: 6px;
+  display: inline-block; padding: 2px 7px; border-radius: 6px; white-space: nowrap;
   font-size: 0.75rem; font-weight: 600; background: var(--surface2); border: 1px solid var(--border);
 }
+.star-in-pl { color: #f5b942; font-size: 0.95rem; margin-right: 5px; cursor: help; }
+.row-actions { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .badge.maj { border-color: var(--amber); color: var(--amber); }
 .badge.min { border-color: var(--accent2); color: var(--accent2); }
 
@@ -283,12 +285,33 @@ tr:hover td { background: var(--surface2); }
       <div class="filter-bar">
         <input type="text" id="exQ" placeholder="Rechercher artiste, titre, album…">
         <select id="exGenre"><option value="">Tous les genres</option></select>
-        <input type="number" id="exBpmMin" placeholder="BPM min" style="width:92px">
-        <input type="number" id="exBpmMax" placeholder="BPM max" style="width:92px">
+        <input type="number" id="exBpmMin" placeholder="BPM min" style="width:86px">
+        <input type="number" id="exBpmMax" placeholder="BPM max" style="width:86px">
+        <input type="number" id="exEMin" step="0.05" min="0" max="1" placeholder="Énerg min" style="width:94px" title="Énergie minimum (0.0 à 1.0)">
+        <input type="number" id="exEMax" step="0.05" min="0" max="1" placeholder="Énerg max" style="width:94px" title="Énergie maximum (0.0 à 1.0)">
+        <input type="number" id="exYearMin" placeholder="Année ≥" style="width:86px">
+        <input type="number" id="exYearMax" placeholder="Année ≤" style="width:86px">
+      </div>
+      <div class="filter-bar">
         <select id="exMode">
           <option value="">Mode : tous</option>
           <option value="major">Majeur</option>
           <option value="minor">Mineur</option>
+        </select>
+        <select id="exAcoustic">
+          <option value="">Texture : toutes</option>
+          <option value="acoustic">Acoustique (≥ 0.55)</option>
+          <option value="electronic">Électronique / compressé (≤ 0.45)</option>
+        </select>
+        <select id="exVocal">
+          <option value="">Voix : toutes</option>
+          <option value="instrumental">Plutôt instrumental (≤ 0.42)</option>
+          <option value="vocal">Plutôt vocal (≥ 0.50)</option>
+        </select>
+        <select id="exBright">
+          <option value="">Timbre : tous</option>
+          <option value="dark">Sombre / chaud (≤ 0.35)</option>
+          <option value="bright">Brillant (≥ 0.55)</option>
         </select>
         <select id="exAnalyzed">
           <option value="">Analyse : tous</option>
@@ -299,7 +322,7 @@ tr:hover td { background: var(--surface2); }
         <select id="exUnused">
           <option value="">Playlists : tous</option>
           <option value="1">Inédits (hors playlists)</option>
-          <option value="0">Déjà en playlist</option>
+          <option value="0">Déjà en playlist (★)</option>
         </select>
         <button class="btn primary" id="exSearchBtn">Filtrer</button>
         <button class="btn" id="exResetBtn">Réinitialiser</button>
@@ -308,7 +331,7 @@ tr:hover td { background: var(--surface2); }
         <table>
           <thead>
             <tr>
-              <th style="width:36px"></th>
+              <th style="width:68px"></th>
               <th class="sortable" data-sort="artist">Artiste</th>
               <th class="sortable" data-sort="title">Titre</th>
               <th class="sortable" data-sort="album">Album</th>
@@ -462,9 +485,14 @@ tr:hover td { background: var(--surface2); }
   </div>
   <audio id="audioEl" class="player-audio" controls preload="metadata"></audio>
   <div class="player-controls">
-    <button class="btn sm" id="plSimNowBtn" title="Titres similaires">Radio</button>
+    <button class="btn sm" id="plQueueBtn" title="Afficher la file de lecture">File (0)</button>
+    <button class="btn sm" id="plSimNowBtn" title="Trouver des morceaux acoustiquement similaires">Similaires</button>
     <button class="btn sm" id="plCloseBtn" title="Fermer le lecteur">✕</button>
   </div>
+</div>
+
+<div class="modal-bg" id="queueModalBg">
+  <div class="modal" id="queueModal"></div>
 </div>
 
 <script>
@@ -514,12 +542,104 @@ const STATE = {
 
 // Audio Player Controller
 const audioEl = $('#audioEl');
+function updateQueueBadge() {
+  $('#plQueueBtn').textContent = `File (${STATE.queue.length})`;
+}
+
 function playQueue(tracks, index = 0) {
   if (!tracks || !tracks.length) return;
-  STATE.queue = tracks;
-  STATE.queueIdx = Math.max(0, Math.min(index, tracks.length - 1));
+  STATE.queue = [...tracks];
+  STATE.queueIdx = Math.max(0, Math.min(index, STATE.queue.length - 1));
+  updateQueueBadge();
   startCurrentTrack();
 }
+
+function addToQueue(track) {
+  if (!track) return;
+  if (STATE.queueIdx < 0 || !STATE.queue.length) {
+    playQueue([track], 0);
+    toast(`Lecture démarrée : ${track.artist} — ${track.title}`);
+    return;
+  }
+  STATE.queue.push(track);
+  updateQueueBadge();
+  const cur = STATE.queue[STATE.queueIdx];
+  if (cur) {
+    const keyTxt = cur.key_name ? ` • ${cur.key_name} (${cur.camelot})` : '';
+    const bpmTxt = cur.analyzed && cur.bpm ? ` • ${cur.bpm} BPM` : '';
+    $('#playerSub').textContent = `${cur.artist || '?'}${cur.album ? ' — ' + cur.album : ''}${bpmTxt}${keyTxt} [${STATE.queueIdx + 1}/${STATE.queue.length}]`;
+  }
+  toast(`Ajouté à la file (#${STATE.queue.length}) : ${track.artist} — ${track.title}`);
+}
+
+function renderQueueModal() {
+  const rows = STATE.queue.map((t, i) => `<tr class="${i === STATE.queueIdx ? 'playing' : ''}">
+    <td><button class="btn sm play-btn" onclick="STATE.queueIdx=${i};startCurrentTrack();renderQueueModal()" title="Écouter">▶</button></td>
+    <td class="num">${i + 1}</td>
+    <td><b>${esc(t.artist)}</b></td>
+    <td>${esc(t.title)}</td>
+    <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
+    <td class="num">${fmtDur(t.duration)}</td>
+    <td><button class="btn sm danger" onclick="removeFromQueue(${i})" title="Retirer">✕</button></td>
+  </tr>`).join('');
+  const totDur = STATE.queue.reduce((a, t) => a + (t.duration || 0), 0);
+  const totSz = STATE.queue.reduce((a, t) => a + (t.size || 0), 0);
+  $('#queueModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0">File de lecture (${STATE.queue.length} titres — ${fmtDur(totDur)} — ${fmtMB(totSz)})</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input type="text" id="qSaveName" placeholder="Nom de playlist…" style="width:180px">
+        <button class="btn sm primary" id="qSaveBtn">Enregistrer en playlist</button>
+        <button class="btn sm danger" id="qClearBtn">Vider</button>
+        <button class="btn sm" onclick="$('#queueModalBg').classList.remove('open')">Fermer</button>
+      </div>
+    </div>
+    ${STATE.queue.length ? `<div class="scroll-x"><table>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th class="num">BPM</th><th class="num">Durée</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>` : '<div style="color:var(--muted);padding:20px;text-align:center">La file de lecture est vide.</div>'}
+  `;
+  const saveBtn = $('#qSaveBtn');
+  if (saveBtn) saveBtn.addEventListener('click', async () => {
+    const name = ($('#qSaveName').value || '').trim();
+    if (!name) return toast('Indiquez un nom de playlist.', true);
+    if (!STATE.queue.length) return toast('La file est vide.', true);
+    try {
+      const saved = await api('/api/playlists/save', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name, kind: 'custom', order_mode: 'manual', params: {}, track_paths: STATE.queue.map(t => t.path) }),
+      });
+      toast(`File enregistrée en playlist « ${saved.name} » (${saved.track_count} titres) !`);
+      loadPlaylists(); loadOverview();
+    } catch (e) { toast(e.message, true); }
+  });
+  const clearBtn = $('#qClearBtn');
+  if (clearBtn) clearBtn.addEventListener('click', () => {
+    STATE.queue = []; STATE.queueIdx = -1;
+    audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load();
+    $('#playerBar').classList.remove('open');
+    updateQueueBadge(); highlightPlayingRows();
+    $('#queueModalBg').classList.remove('open');
+  });
+}
+
+function removeFromQueue(idx) {
+  STATE.queue.splice(idx, 1);
+  if (!STATE.queue.length) {
+    STATE.queueIdx = -1;
+    audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load();
+    $('#playerBar').classList.remove('open');
+  } else if (idx < STATE.queueIdx) {
+    STATE.queueIdx--;
+  } else if (idx === STATE.queueIdx) {
+    STATE.queueIdx = Math.min(idx, STATE.queue.length - 1);
+    startCurrentTrack();
+  }
+  updateQueueBadge(); highlightPlayingRows(); renderQueueModal();
+}
+
+$('#plQueueBtn').addEventListener('click', () => { renderQueueModal(); $('#queueModalBg').classList.add('open'); });
+$('#queueModalBg').addEventListener('click', ev => { if (ev.target === $('#queueModalBg')) $('#queueModalBg').classList.remove('open'); });
 
 function startCurrentTrack() {
   const t = STATE.queue[STATE.queueIdx];
@@ -832,7 +952,10 @@ async function openSimilarModal(path) {
     const s = data.seed;
     STATE.simTracks = [s, ...data.similar];
     let rows = data.similar.map((t, i) => `<tr data-path="${esc(t.path)}">
-      <td><button class="btn sm play-btn" onclick="playQueue(STATE.simTracks, ${i+1})" title="Écouter">▶</button></td>
+      <td><span class="row-actions">
+        <button class="btn sm play-btn" onclick="playQueue(STATE.simTracks, ${i+1})" title="Écouter">▶</button>
+        <button class="btn sm play-btn" onclick="addToQueue(STATE.simTracks[${i+1}])" title="Ajouter à la file de lecture">+</button>
+      </span></td>
       <td class="num">${i+1}</td>
       <td><b>${esc(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
@@ -946,11 +1069,24 @@ async function loadOverview() {
 
 // Explorer
 async function loadTracks() {
+  const ac = $('#exAcoustic').value;
+  const vo = $('#exVocal').value;
+  const br = $('#exBright').value;
   const qs = new URLSearchParams({
     q: $('#exQ').value.trim(),
     genre: $('#exGenre').value,
     bpm_min: $('#exBpmMin').value,
     bpm_max: $('#exBpmMax').value,
+    e_min: $('#exEMin').value,
+    e_max: $('#exEMax').value,
+    year_min: $('#exYearMin').value,
+    year_max: $('#exYearMax').value,
+    a_min: ac === 'acoustic' ? '0.55' : '',
+    a_max: ac === 'electronic' ? '0.45' : '',
+    v_max: vo === 'instrumental' ? '0.42' : '',
+    v_min: vo === 'vocal' ? '0.50' : '',
+    b_max: br === 'dark' ? '0.35' : '',
+    b_min: br === 'bright' ? '0.55' : '',
     mode: $('#exMode').value,
     analyzed: $('#exAnalyzed').value,
     unused: $('#exUnused').value,
@@ -961,19 +1097,26 @@ async function loadTracks() {
   });
   const data = await api('/api/tracks?' + qs.toString());
   STATE.exTracks = data.tracks;
-  $('#exBody').innerHTML = data.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
-    <td><button class="btn sm play-btn" onclick="playQueue(STATE.exTracks, ${i})" title="Écouter">▶</button></td>
-    <td><b>${esc(t.artist)}</b></td>
-    <td>${esc(t.title)}</td>
-    <td style="color:var(--muted)">${esc(t.album)}</td>
-    <td>${esc(t.genre || '-')}</td>
-    <td class="num">${t.year || '-'}</td>
-    <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
-    <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
-    <td>${t.analyzed ? `<span class="ener-meter"><span class="ener-bg"><span class="ener-fg" style="width:${(t.energy*100).toFixed(0)}%"></span></span>${t.energy.toFixed(2)}</span>` : '<span style="color:var(--muted)">-</span>'}</td>
-    <td class="num">${fmtDur(t.duration)}</td>
-    <td>${t.analyzed ? `<button class="btn sm" onclick="openSimilarModal(${JSON.stringify(t.path)})">Radio</button>` : ''}</td>
-  </tr>`).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
+  $('#exBody').innerHTML = data.tracks.map((t, i) => {
+    const pls = t.playlists || [];
+    const star = pls.length ? `<span class="star-in-pl" title="Déjà dans : ${esc(pls.join(', '))}">★</span>` : '';
+    return `<tr data-path="${esc(t.path)}">
+      <td><span class="row-actions">
+        <button class="btn sm play-btn" onclick="playQueue(STATE.exTracks, ${i})" title="Écouter">▶</button>
+        <button class="btn sm play-btn" onclick="addToQueue(STATE.exTracks[${i}])" title="Ajouter à la file de lecture">+</button>
+      </span></td>
+      <td><b>${esc(t.artist)}</b></td>
+      <td>${star}${esc(t.title)}</td>
+      <td style="color:var(--muted)">${esc(t.album)}</td>
+      <td>${esc(t.genre || '-')}</td>
+      <td class="num">${t.year || '-'}</td>
+      <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
+      <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
+      <td>${t.analyzed ? `<span class="ener-meter"><span class="ener-bg"><span class="ener-fg" style="width:${(t.energy*100).toFixed(0)}%"></span></span>${t.energy.toFixed(2)}</span>` : '<span style="color:var(--muted)">-</span>'}</td>
+      <td class="num">${fmtDur(t.duration)}</td>
+      <td>${t.analyzed ? `<button class="btn sm" onclick="openSimilarModal(${JSON.stringify(t.path)})" title="Afficher les morceaux acoustiquement les plus proches">Similaires</button>` : ''}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
   highlightPlayingRows();
 
   $('#exCount').textContent = `${data.total.toLocaleString('fr-FR')} titre(s) trouvé(s)`;
@@ -983,9 +1126,11 @@ async function loadTracks() {
 }
 
 $('#exSearchBtn').addEventListener('click', () => { STATE.exPage = 1; loadTracks(); });
-$('#exQ').addEventListener('keydown', e => { if (e.key === 'Enter') { STATE.exPage = 1; loadTracks(); } });
+['exQ','exBpmMin','exBpmMax','exEMin','exEMax','exYearMin','exYearMax'].forEach(id =>
+  $(`#${id}`).addEventListener('keydown', e => { if (e.key === 'Enter') { STATE.exPage = 1; loadTracks(); } })
+);
 $('#exResetBtn').addEventListener('click', () => {
-  ['exQ','exGenre','exBpmMin','exBpmMax','exMode','exAnalyzed','exUnused'].forEach(id => $(`#${id}`).value = '');
+  ['exQ','exGenre','exBpmMin','exBpmMax','exEMin','exEMax','exYearMin','exYearMax','exMode','exAcoustic','exVocal','exBright','exAnalyzed','exUnused'].forEach(id => $(`#${id}`).value = '');
   STATE.exPage = 1; loadTracks();
 });
 $('#exPrev').addEventListener('click', () => { if (STATE.exPage > 1) { STATE.exPage--; loadTracks(); } });
@@ -1033,7 +1178,10 @@ async function selectPlaylist(id) {
 
   STATE.plDetailTracks = d.tracks;
   const rows = d.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
-    <td><button class="btn sm play-btn" onclick="playQueue(STATE.plDetailTracks, ${i})" title="Écouter à partir de cette piste">▶</button></td>
+    <td><span class="row-actions">
+      <button class="btn sm play-btn" onclick="playQueue(STATE.plDetailTracks, ${i})" title="Écouter à partir de cette piste">▶</button>
+      <button class="btn sm play-btn" onclick="addToQueue(STATE.plDetailTracks[${i}])" title="Ajouter à la file de lecture">+</button>
+    </span></td>
     <td class="num">${i+1}</td>
     <td><b>${esc(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
@@ -1158,7 +1306,10 @@ function renderGeneratedResult(res) {
     return;
   }
   const rows = res.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
-    <td><button class="btn sm play-btn" onclick="playQueue(STATE.lastGenerated.tracks, ${i})" title="Écouter">▶</button></td>
+    <td><span class="row-actions">
+      <button class="btn sm play-btn" onclick="playQueue(STATE.lastGenerated.tracks, ${i})" title="Écouter">▶</button>
+      <button class="btn sm play-btn" onclick="addToQueue(STATE.lastGenerated.tracks[${i}])" title="Ajouter à la file de lecture">+</button>
+    </span></td>
     <td class="num">${i+1}</td>
     <td><b>${esc(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
