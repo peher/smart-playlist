@@ -595,7 +595,7 @@ def _analyze_pcm_16k_stereo(pcm_bytes: bytes, n_segments: int) -> Dict[str, obje
 
 def analyze_audio(path: str, duration: Optional[float] = None, sample_sec: int = 30) -> AudioFeatures:
     """Run a single multi-segment ffmpeg pass (3x10s) and extract all v2 acoustic features."""
-    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "info"]
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info"]
 
     if duration and duration >= 40.0 and sample_sec >= 24:
         seg_sec = max(8, sample_sec // 3)
@@ -631,6 +631,7 @@ def analyze_audio(path: str, duration: Optional[float] = None, sample_sec: int =
 
     proc = subprocess.run(
         cmd,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=45,
