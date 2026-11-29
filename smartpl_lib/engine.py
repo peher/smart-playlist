@@ -268,10 +268,13 @@ def filter_common(
     year_min: Optional[int] = None,
     year_max: Optional[int] = None,
     min_duration: float = 45.0,
+    exclude_paths: Optional[set[str]] = None,
 ) -> List[Track]:
     genre_keys = [normalize_search(g) for g in genres if g.strip()] if genres else []
     out: List[Track] = []
     for t in tracks:
+        if exclude_paths and t.path in exclude_paths:
+            continue
         if t.duration > 0 and t.duration < min_duration:
             continue
         if genre_keys:
@@ -292,12 +295,13 @@ def select_mixed_tracks(
     scored: List[Tuple[float, Track]],
     target_minutes: Optional[float] = 60.0,
     target_count: Optional[int] = None,
+    target_mb: Optional[float] = None,
     max_per_artist: int = 2,
     variety: float = 0.15,
     rng: Optional[random.Random] = None,
     seed_tracks: Optional[Sequence[Track]] = None,
 ) -> List[Track]:
-    """Select tracks matching scores while enforcing artist diversity and target duration/count."""
+    """Select tracks matching scores while enforcing artist diversity and target duration/count/size."""
     if rng is None:
         rng = random.Random()
 
@@ -311,7 +315,14 @@ def select_mixed_tracks(
     selected_paths = set()
     artist_counts: Dict[str, int] = {}
     total_sec = 0.0
+    total_bytes = 0
     target_sec = (target_minutes * 60.0) if target_minutes else None
+    target_bytes = int(target_mb * 1024 * 1024) if target_mb else None
+
+    def _est_bytes(tr: Track) -> int:
+        if tr.size and tr.size > 0:
+            return tr.size
+        return int((tr.duration or 210.0) * 32000)
 
     if seed_tracks:
         for st in seed_tracks:
@@ -320,9 +331,12 @@ def select_mixed_tracks(
             ak = normalize_search(st.artist) or st.path
             artist_counts[ak] = artist_counts.get(ak, 0) + 1
             total_sec += st.duration or 210.0
+            total_bytes += _est_bytes(st)
 
     def _reached_goal() -> bool:
         if target_count is not None and len(selected) >= target_count:
+            return True
+        if target_bytes is not None and total_bytes >= target_bytes:
             return True
         if target_sec is not None and total_sec >= target_sec:
             return True
@@ -336,10 +350,14 @@ def select_mixed_tracks(
         ak = normalize_search(tr.artist) or tr.path
         if max_per_artist > 0 and artist_counts.get(ak, 0) >= max_per_artist:
             continue
+        tr_bytes = _est_bytes(tr)
+        if target_bytes is not None and selected and (total_bytes + tr_bytes) > target_bytes * 1.03:
+            continue
         selected.append(tr)
         selected_paths.add(tr.path)
         artist_counts[ak] = artist_counts.get(ak, 0) + 1
         total_sec += tr.duration or 210.0
+        total_bytes += tr_bytes
 
     if not _reached_goal() and max_per_artist > 0:
         for _sc, tr in jittered:
@@ -347,9 +365,13 @@ def select_mixed_tracks(
                 break
             if tr.path in selected_paths:
                 continue
+            tr_bytes = _est_bytes(tr)
+            if target_bytes is not None and selected and (total_bytes + tr_bytes) > target_bytes * 1.03:
+                continue
             selected.append(tr)
             selected_paths.add(tr.path)
             total_sec += tr.duration or 210.0
+            total_bytes += tr_bytes
 
     return selected
 
@@ -431,15 +453,23 @@ def generate_mood_playlist(
     mood_key: str,
     target_minutes: Optional[float] = 60.0,
     target_count: Optional[int] = None,
+    target_mb: Optional[float] = None,
     max_per_artist: int = 2,
     genres: Optional[List[str]] = None,
     year_min: Optional[int] = None,
     year_max: Optional[int] = None,
+    exclude_paths: Optional[set[str]] = None,
     order_mode: Optional[str] = None,
     rng: Optional[random.Random] = None,
 ) -> List[Track]:
     mood = MOODS[mood_key]
-    pool = filter_common(tracks, genres=genres, year_min=year_min, year_max=year_max)
+    pool = filter_common(
+        tracks,
+        genres=genres,
+        year_min=year_min,
+        year_max=year_max,
+        exclude_paths=exclude_paths,
+    )
     if not pool:
         return []
     scored = [(score_mood(t, mood), t) for t in pool]
@@ -447,6 +477,7 @@ def generate_mood_playlist(
         scored,
         target_minutes=target_minutes,
         target_count=target_count,
+        target_mb=target_mb,
         max_per_artist=max_per_artist,
         variety=0.14,
         rng=rng,
@@ -459,7 +490,9 @@ def generate_custom_playlist(
     criteria: CustomCriteria,
     target_minutes: Optional[float] = 60.0,
     target_count: Optional[int] = None,
+    target_mb: Optional[float] = None,
     max_per_artist: int = 2,
+    exclude_paths: Optional[set[str]] = None,
     order_mode: str = "flow",
     rng: Optional[random.Random] = None,
 ) -> List[Track]:
@@ -468,6 +501,7 @@ def generate_custom_playlist(
         genres=criteria.genres,
         year_min=criteria.year_min,
         year_max=criteria.year_max,
+        exclude_paths=exclude_paths,
     )
     matched: List[Tuple[float, Track]] = []
     for t in pool:
@@ -502,6 +536,7 @@ def generate_custom_playlist(
         matched,
         target_minutes=target_minutes,
         target_count=target_count,
+        target_mb=target_mb,
         max_per_artist=max_per_artist,
         variety=0.50,
         rng=rng,
@@ -514,8 +549,10 @@ def generate_similar_playlist(
     seed_tracks: Sequence[Track],
     target_minutes: Optional[float] = 60.0,
     target_count: Optional[int] = None,
+    target_mb: Optional[float] = None,
     max_per_artist: int = 2,
     include_seeds: bool = True,
+    exclude_paths: Optional[set[str]] = None,
     genre_bonus: float = 0.12,
     order_mode: str = "flow",
     rng: Optional[random.Random] = None,
@@ -538,7 +575,7 @@ def generate_similar_playlist(
     avg_year = (sum(seed_years) / len(seed_years)) if seed_years else None
     seed_paths = {t.path for t in seed_tracks}
 
-    pool = filter_common(tracks)
+    pool = filter_common(tracks, exclude_paths=exclude_paths)
     scored: List[Tuple[float, Track]] = []
     for t in pool:
         if t.path in seed_paths:
@@ -563,6 +600,7 @@ def generate_similar_playlist(
         scored,
         target_minutes=target_minutes,
         target_count=target_count,
+        target_mb=target_mb,
         max_per_artist=max_per_artist,
         variety=0.08,
         rng=rng,

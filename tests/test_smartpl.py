@@ -231,6 +231,30 @@ def main() -> None:
         rad_pl, rad_tr = get_playlist(conn, "Radio Mes Electro")
         assert rad_pl is not None and len(rad_tr) == 3
 
+        # Test --exclude-used, --from-all-playlists, --mb, and --playlists-only
+        from smartpl_lib.db import get_playlist_track_paths
+        used_before = get_playlist_track_paths(conn)
+        assert len(used_before) >= 3
+        excl_out = os.path.join(tmp, "excl.m3u8")
+        subprocess.run(
+            base_cmd + ["similar", "--from-all-playlists", "--exclude-used", "--mb", "5", "--save", "Inedits", "-o", excl_out],
+            capture_output=True, text=True, check=True,
+        )
+        ined_pl, ined_tr = get_playlist(conn, "Inedits")
+        assert ined_pl is not None and len(ined_tr) >= 1
+        assert all(t.path not in used_before for t in ined_tr), "Excluded tracks leaked into playlist!"
+
+        # Test --playlists-only indexes ONLY playlist tracks
+        conn.execute("UPDATE tracks SET analyzed = 0")
+        conn.commit()
+        r_po = sync_library(conn, library_dir=lib, playlists_only=True, workers=2)
+        used_all = get_playlist_track_paths(conn)
+        assert r_po["analyzed"] == len(used_all), (r_po, len(used_all))
+        assert get_stats(conn)["analyzed"] == len(used_all)
+        # Test --playlists-first finishes remaining tracks cleanly
+        r_pf = sync_library(conn, library_dir=lib, playlists_first=True, workers=2)
+        assert get_stats(conn)["analyzed"] == 8, r_pf
+
         # Interactive smoke test (status + quit)
         p_int = subprocess.run(base_cmd, input="7\n0\n", capture_output=True, text=True, check=True)
         assert "Statistiques de la bibliothèque" in p_int.stdout
@@ -238,7 +262,7 @@ def main() -> None:
         assert "À bientôt" in p_int.stdout
 
         delete_playlist(conn, saved.id)
-        assert len(list_playlists(conn)) == 3
+        assert len(list_playlists(conn)) == 4
 
         conn.close()
         print("ALL_SMARTPL_TESTS_PASSED")

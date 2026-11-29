@@ -583,6 +583,22 @@ def delete_playlist(conn: sqlite3.Connection, playlist_id: int) -> None:
     conn.commit()
 
 
+def get_playlist_track_paths(
+    conn: sqlite3.Connection,
+    exclude_playlist_ids: Optional[Sequence[int]] = None,
+) -> set[str]:
+    """Return the set of all track paths currently used in saved playlists."""
+    if exclude_playlist_ids:
+        placeholders = ",".join("?" for _ in exclude_playlist_ids)
+        rows = conn.execute(
+            f"SELECT DISTINCT track_path FROM playlist_tracks WHERE playlist_id NOT IN ({placeholders})",
+            tuple(exclude_playlist_ids),
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT DISTINCT track_path FROM playlist_tracks").fetchall()
+    return {r["track_path"] for r in rows}
+
+
 def ensure_track_indexed(conn: sqlite3.Connection, path: str, library_dir: str = DEFAULT_LIBRARY_DIR) -> Optional[Track]:
     """Ensure a single existing audio file is present in `tracks` (reads ID3 tags if new)."""
     abs_path = os.path.abspath(path)
@@ -617,46 +633,57 @@ def sync_library(
     workers: Optional[int] = None,
     tags_only: bool = False,
     upgrade: bool = False,
+    playlists_first: bool = False,
+    playlists_only: bool = False,
     limit: Optional[int] = None,
     progress_cb: Optional[Callable[[str, int, int, float], None]] = None,
 ) -> Dict[str, Any]:
     """Incrementally scan library_dir, update tags, and extract acoustic features.
 
     Safe to interrupt with Ctrl+C: commits progress periodically so the next run resumes.
+    When playlists_only=True, skips full-disk walk and analyzes only tracks present in saved playlists.
+    When playlists_first=True, analyzes tracks present in saved playlists before the rest of the library.
     """
-    if not os.path.isdir(library_dir):
-        raise FileNotFoundError(f"Dossier de bibliothèque introuvable : {library_dir}")
-
     t_start = time.monotonic()
-    disk_files, bad_paths = _walk_audio_files(library_dir)
-    disk_map = {p: (mt, sz) for p, mt, sz in disk_files}
-
-    existing: Dict[str, Tuple[float, int, int]] = {}
-    for row in conn.execute("SELECT path, mtime, size, analyzed FROM tracks"):
-        existing[row["path"]] = (row["mtime"], row["size"], row["analyzed"])
-
-    # Remove deleted files
-    removed = [p for p in existing if p not in disk_map]
-    if removed:
-        conn.executemany("DELETE FROM tracks WHERE path = ?", [(p,) for p in removed])
-        conn.commit()
-
-    # Phase 1: scan tags for new or modified files (parallel I/O for NAS speed)
-    to_tag = [
-        (p, mt, sz)
-        for p, (mt, sz) in disk_map.items()
-        if p not in existing
-        or abs(existing[p][0] - mt) > 1.0
-        or existing[p][1] != sz
-    ]
-    if limit is not None and limit > 0:
-        to_tag = to_tag[:limit]
-
-    now = time.time()
+    disk_files: List[Tuple[str, float, int]] = []
+    bad_paths: List[str] = []
+    removed: List[str] = []
     tagged_count = 0
     analyzed_count = 0
     errors = 0
     interrupted = False
+
+    if not playlists_only:
+        if not os.path.isdir(library_dir):
+            raise FileNotFoundError(f"Dossier de bibliothèque introuvable : {library_dir}")
+
+        disk_files, bad_paths = _walk_audio_files(library_dir)
+        disk_map = {p: (mt, sz) for p, mt, sz in disk_files}
+
+        existing: Dict[str, Tuple[float, int, int]] = {}
+        for row in conn.execute("SELECT path, mtime, size, analyzed FROM tracks"):
+            existing[row["path"]] = (row["mtime"], row["size"], row["analyzed"])
+
+        # Remove deleted files
+        removed = [p for p in existing if p not in disk_map]
+        if removed:
+            conn.executemany("DELETE FROM tracks WHERE path = ?", [(p,) for p in removed])
+            conn.commit()
+
+        # Phase 1: scan tags for new or modified files (parallel I/O for NAS speed)
+        to_tag = [
+            (p, mt, sz)
+            for p, (mt, sz) in disk_map.items()
+            if p not in existing
+            or abs(existing[p][0] - mt) > 1.0
+            or existing[p][1] != sz
+        ]
+        if limit is not None and limit > 0:
+            to_tag = to_tag[:limit]
+    else:
+        to_tag = []
+
+    now = time.time()
 
     TAG_UPSERT_SQL = """
         INSERT INTO tracks (path, mtime, size, added_at, artist, album, title, genre, year, duration, analyzed)
@@ -745,14 +772,37 @@ def sync_library(
     """
 
     if not tags_only and not interrupted:
-        if upgrade:
+        cond = "(t.analyzed = 0 OR t.analysis_version < ?)" if upgrade else "t.analyzed = 0"
+        cond_params: Tuple[Any, ...] = (ANALYSIS_VERSION,) if upgrade else ()
+        if playlists_only:
             pending_rows = conn.execute(
-                "SELECT path, duration FROM tracks WHERE analyzed = 0 OR analysis_version < ? ORDER BY path",
-                (ANALYSIS_VERSION,),
+                f"""
+                SELECT DISTINCT t.path, t.duration
+                FROM tracks t
+                JOIN playlist_tracks pt ON pt.track_path = t.path
+                WHERE {cond}
+                ORDER BY t.path
+                """,
+                cond_params,
+            ).fetchall()
+        elif playlists_first:
+            pending_rows = conn.execute(
+                f"""
+                SELECT t.path, t.duration
+                FROM tracks t
+                WHERE {cond}
+                ORDER BY
+                    CASE WHEN EXISTS (
+                        SELECT 1 FROM playlist_tracks pt WHERE pt.track_path = t.path
+                    ) THEN 0 ELSE 1 END,
+                    t.path
+                """,
+                cond_params,
             ).fetchall()
         else:
             pending_rows = conn.execute(
-                "SELECT path, duration FROM tracks WHERE analyzed = 0 ORDER BY path"
+                f"SELECT t.path, t.duration FROM tracks t WHERE {cond} ORDER BY t.path",
+                cond_params,
             ).fetchall()
         pending = [(r["path"], r["duration"]) for r in pending_rows]
         if limit is not None and limit > 0:

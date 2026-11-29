@@ -28,10 +28,9 @@ Générateur de playlists musicales intelligentes **100 % local** (sans aucune d
 # Lancer l'assistant interactif
 smartpl
 
-# Indexer / mettre à jour la bibliothèque NAS (ou limiter à 50 titres pour tester)
-smartpl index --workers 10
-smartpl index --limit 50
-# Mettre à niveau d'anciens titres analysés en v1 vers l'analyse enrichie v2
+# Indexer / mettre à jour la bibliothèque NAS (playlists en priorité ou uniquement)
+smartpl index --playlists-first --workers 10
+smartpl index --playlists-only --workers 10
 smartpl index --upgrade --workers 10
 
 # Importer une playlist existante ou tout un dossier de playlists .m3u/.m3u8
@@ -42,8 +41,7 @@ smartpl import ma_playlist.m3u --name "Mes classiques"
 smartpl playlists
 smartpl export "Mes classiques" -o /stock/mp3/playlists/classiques.m3u8 --relative
 
-# Générer directement en ligne de commande (avec sauvegarde en base et/ou export M3U8)
-smartpl mood calme --save "Détente" -o calme.m3u8 --minutes 45 --relative
-smartpl similar "The Durutti Column" --save "Radio Durutti" -o radio.m3u8 --count 20
-smartpl similar "Mes classiques" --from-playlist --save "Dans l'esprit classiques" -o esprit.m3u8
+# Générer directement en ligne de commande (durée, nombre de titres ou taille en Mo, sans doublons)
+smartpl mood calme --save "Détente" -o calme.m3u8 --minutes 45 --exclude-used --relative
+smartpl similar --from-all-playlists --exclude-used --mb 700 --save "Patrick36" -o Patrick36.m3u8
 ```

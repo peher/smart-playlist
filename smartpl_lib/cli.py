@@ -18,6 +18,7 @@ from .db import (
     Track,
     delete_playlist,
     get_playlist,
+    get_playlist_track_paths,
     get_stats,
     list_playlists,
     load_tracks,
@@ -204,11 +205,20 @@ def run_index(
     workers: Optional[int] = None,
     tags_only: bool = False,
     upgrade: bool = False,
+    playlists_first: bool = False,
+    playlists_only: bool = False,
     limit: Optional[int] = None,
 ) -> None:
     print()
-    label = "Indexation + mise à niveau audio v2 de" if upgrade else "Indexation incrémentale de"
-    print(bold(f"{label} : {library_dir}"))
+    if playlists_only:
+        label = "Analyse audio des playlists enregistrées uniquement"
+    elif playlists_first:
+        label = "Indexation (playlists en priorité) de"
+    elif upgrade:
+        label = "Indexation + mise à niveau audio v2 de"
+    else:
+        label = "Indexation incrémentale de"
+    print(bold(f"{label} : {library_dir}" if not playlists_only else label))
     print(dim("(Vous pouvez interrompre avec Ctrl+C à tout moment ; la progression est sauvegardée.)"))
     try:
         res = sync_library(
@@ -217,6 +227,8 @@ def run_index(
             workers=workers,
             tags_only=tags_only,
             upgrade=upgrade,
+            playlists_first=playlists_first,
+            playlists_only=playlists_only,
             limit=limit,
             progress_cb=print_progress,
         )
@@ -332,17 +344,26 @@ def print_saved_playlists(playlists: Sequence[SavedPlaylist]) -> None:
         )
 
 
-def ask_target_and_mix() -> Tuple[Optional[float], Optional[int], int]:
+def ask_target_and_mix(conn: Optional[sqlite3.Connection] = None) -> Tuple[Optional[float], Optional[int], Optional[float], int, bool]:
     print()
-    mode = ask("Objectif : (1) Durée en minutes  (2) Nombre de titres", "1")
+    mode = ask("Objectif : (1) Durée en minutes  (2) Nombre de titres  (3) Taille en Mo", "1")
     target_minutes: Optional[float] = None
     target_count: Optional[int] = None
+    target_mb: Optional[float] = None
     if mode == "2":
         target_count = ask_int("Nombre de titres souhaité", 20, min_v=1, max_v=500)
+    elif mode == "3":
+        target_mb = ask_float("Taille cible en Mo (ex. 700)", 700, min_v=10, max_v=50000)
     else:
         target_minutes = ask_float("Durée cible en minutes", 60, min_v=5, max_v=600)
     max_artist = ask_int("Maximum de titres par artiste (0 = illimité)", 2, min_v=0, max_v=50)
-    return target_minutes, target_count, max_artist if max_artist is not None else 2
+    exclude_used = False
+    if conn is not None and list_playlists(conn):
+        exclude_used = ask_yes_no(
+            "Exclure les titres déjà présents dans vos playlists enregistrées ?",
+            default=False,
+        )
+    return target_minutes, target_count, target_mb, max_artist if max_artist is not None else 2, exclude_used
 
 
 def default_playlist_dir(library_dir: str) -> str:
@@ -449,22 +470,26 @@ def preview_and_save_loop(
 
 
 def regenerate_from_saved(
+    conn: sqlite3.Connection,
     saved: SavedPlaylist,
     all_tracks: Sequence[Track],
     saved_tracks: Sequence[Track],
 ) -> Optional[List[Track]]:
     """Re-run generation from stored params of a saved playlist."""
     p = saved.params or {}
+    exclude_paths = get_playlist_track_paths(conn, exclude_playlist_ids=[saved.id]) if p.get("exclude_used") else None
     if saved.kind == "mood" and p.get("mood") in MOODS:
         return generate_mood_playlist(
             all_tracks,
             p["mood"],
             target_minutes=p.get("target_minutes"),
             target_count=p.get("target_count"),
+            target_mb=p.get("target_mb"),
             max_per_artist=p.get("max_per_artist", 2),
             genres=p.get("genres"),
             year_min=p.get("year_min"),
             year_max=p.get("year_max"),
+            exclude_paths=exclude_paths,
             order_mode=saved.order_mode if saved.order_mode in ("flow", "ramp_up", "ramp_down", "relevance") else None,
         )
     if saved.kind == "custom":
@@ -489,7 +514,9 @@ def regenerate_from_saved(
             crit,
             target_minutes=p.get("target_minutes"),
             target_count=p.get("target_count"),
+            target_mb=p.get("target_mb"),
             max_per_artist=p.get("max_per_artist", 2),
+            exclude_paths=exclude_paths,
             order_mode=saved.order_mode if saved.order_mode in ("flow", "ramp_up", "ramp_down", "relevance") else "flow",
         )
     if saved.kind == "similar":
@@ -505,8 +532,10 @@ def regenerate_from_saved(
             seeds,
             target_minutes=p.get("target_minutes"),
             target_count=p.get("target_count"),
+            target_mb=p.get("target_mb"),
             max_per_artist=p.get("max_per_artist", 2),
             include_seeds=bool(p.get("include_seeds", True)),
+            exclude_paths=exclude_paths,
             order_mode=saved.order_mode if saved.order_mode in ("flow", "ramp_up", "ramp_down", "relevance") else "flow",
         )
     return None
@@ -529,7 +558,8 @@ def flow_mood(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: st
     years_raw = ask("Filtrer par années (ex. 1990-1999 ou 2010-, Entrée = toutes)", "")
     y_min, y_max = parse_year_range(years_raw)
 
-    target_min, target_cnt, max_artist = ask_target_and_mix()
+    target_min, target_cnt, target_mb, max_artist, exclude_used = ask_target_and_mix(conn)
+    exclude_paths = get_playlist_track_paths(conn) if exclude_used else None
     params = {
         "mood": mood.key,
         "genres": genres,
@@ -537,7 +567,9 @@ def flow_mood(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: st
         "year_max": y_max,
         "target_minutes": target_min,
         "target_count": target_cnt,
+        "target_mb": target_mb,
         "max_per_artist": max_artist,
+        "exclude_used": exclude_used,
     }
 
     def _gen() -> List[Track]:
@@ -546,10 +578,12 @@ def flow_mood(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: st
             mood.key,
             target_minutes=target_min,
             target_count=target_cnt,
+            target_mb=target_mb,
             max_per_artist=max_artist,
             genres=genres,
             year_min=y_min,
             year_max=y_max,
+            exclude_paths=exclude_paths,
         )
 
     preview_and_save_loop(
@@ -568,13 +602,25 @@ def flow_mood(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: st
 def flow_similar(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: str) -> None:
     print()
     print(bold("=== Mode Radio : similarité acoustique ==="))
-    kind = ask("Partir d'un : (1) Titre précis  (2) Artiste  (3) Playlist enregistrée", "1")
+    kind = ask(
+        "Partir d'un : (1) Titre  (2) Artiste  (3) Une playlist  (4) Toutes mes playlists",
+        "1",
+    )
     seeds: List[Track] = []
     default_name = "Radio"
     include_seed = True
     title = "Radio"
 
-    if kind == "3":
+    if kind == "4":
+        used_paths = get_playlist_track_paths(conn)
+        seeds = [t for t in tracks if t.path in used_paths and t.analyzed]
+        if not seeds:
+            print(yellow("Aucun titre analysé dans vos playlists enregistrées (lancez smartpl index --playlists-only)."))
+            return
+        default_name = "Nouvelle compilation"
+        include_seed = False
+        title = f"Radio dans l'esprit de vos playlists ({len(seeds)} titres de référence)"
+    elif kind == "3":
         pls = list_playlists(conn)
         if not pls:
             print(yellow("Aucune playlist enregistrée en base."))
@@ -627,13 +673,16 @@ def flow_similar(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir:
         include_seed = True
         title = f"Radio : {seed.artist} — {seed.title}"
 
-    target_min, target_cnt, max_artist = ask_target_and_mix()
+    target_min, target_cnt, target_mb, max_artist, exclude_used = ask_target_and_mix(conn)
+    exclude_paths = get_playlist_track_paths(conn) if exclude_used else None
     params = {
         "seed_paths": [s.path for s in seeds],
         "include_seeds": include_seed,
         "target_minutes": target_min,
         "target_count": target_cnt,
+        "target_mb": target_mb,
         "max_per_artist": max_artist,
+        "exclude_used": exclude_used,
     }
 
     def _gen() -> List[Track]:
@@ -642,8 +691,10 @@ def flow_similar(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir:
             seeds,
             target_minutes=target_min,
             target_count=target_cnt,
+            target_mb=target_mb,
             max_per_artist=max_artist,
             include_seeds=include_seed,
+            exclude_paths=exclude_paths,
         )
 
     preview_and_save_loop(
@@ -691,7 +742,8 @@ def flow_custom(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: 
     years_raw = ask("Années (ex. 1980-1989 ou 2000-)", "")
     y_min, y_max = parse_year_range(years_raw)
 
-    target_min, target_cnt, max_artist = ask_target_and_mix()
+    target_min, target_cnt, target_mb, max_artist, exclude_used = ask_target_and_mix(conn)
+    exclude_paths = get_playlist_track_paths(conn) if exclude_used else None
 
     criteria = CustomCriteria(
         bpm_min=bpm_min,
@@ -726,7 +778,9 @@ def flow_custom(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: 
         "year_max": y_max,
         "target_minutes": target_min,
         "target_count": target_cnt,
+        "target_mb": target_mb,
         "max_per_artist": max_artist,
+        "exclude_used": exclude_used,
     }
 
     def _gen() -> List[Track]:
@@ -735,7 +789,9 @@ def flow_custom(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: 
             criteria,
             target_minutes=target_min,
             target_count=target_cnt,
+            target_mb=target_mb,
             max_per_artist=max_artist,
+            exclude_paths=exclude_paths,
         )
 
     preview_and_save_loop(
@@ -838,13 +894,16 @@ def flow_manage_playlists(conn: sqlite3.Connection, library_dir: str) -> None:
                 if not seeds:
                     print(yellow("Aucun titre de cette playlist n'est encore analysé audio. Lancez d'abord l'indexation."))
                     continue
-                target_min, target_cnt, max_artist = ask_target_and_mix()
+                target_min, target_cnt, target_mb, max_artist, exclude_used = ask_target_and_mix(conn)
+                exclude_paths = get_playlist_track_paths(conn) if exclude_used else None
                 params = {
                     "seed_paths": [s.path for s in seeds],
                     "include_seeds": False,
                     "target_minutes": target_min,
                     "target_count": target_cnt,
+                    "target_mb": target_mb,
                     "max_per_artist": max_artist,
+                    "exclude_used": exclude_used,
                 }
 
                 def _gen() -> List[Track]:
@@ -853,8 +912,10 @@ def flow_manage_playlists(conn: sqlite3.Connection, library_dir: str) -> None:
                         seeds,
                         target_minutes=target_min,
                         target_count=target_cnt,
+                        target_mb=target_mb,
                         max_per_artist=max_artist,
                         include_seeds=False,
+                        exclude_paths=exclude_paths,
                     )
 
                 preview_and_save_loop(
@@ -870,7 +931,7 @@ def flow_manage_playlists(conn: sqlite3.Connection, library_dir: str) -> None:
                 )
             elif act == "3" and pl.kind in ("mood", "similar", "custom"):
                 analyzed_all = load_tracks(conn, analyzed_only=True)
-                refreshed = regenerate_from_saved(pl, analyzed_all, pl_tracks)
+                refreshed = regenerate_from_saved(conn, pl, analyzed_all, pl_tracks)
                 if not refreshed:
                     print(yellow("Impossible de rafraîchir cette playlist (critères ou titres analysés insuffisants)."))
                     continue
@@ -971,6 +1032,15 @@ def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, w
         elif choice == "5":
             flow_import(conn, library_dir)
         elif choice == "6":
+            playlists_only = False
+            playlists_first = False
+            if st["playlists"] > 0:
+                idx_mode = ask(
+                    "Mode : (1) Playlists en priorité puis bibliothèque  (2) Uniquement les playlists  (3) Standard",
+                    "1",
+                )
+                playlists_first = idx_mode == "1"
+                playlists_only = idx_mode == "2"
             upgrade = False
             if st["analyzed"] > st["analyzed_v2"]:
                 upgrade = ask_yes_no(
@@ -978,7 +1048,14 @@ def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, w
                     f"les {st['analyzed'] - st['analyzed_v2']} titres déjà en v1 ?",
                     default=False,
                 )
-            run_index(conn, library_dir, workers=workers, upgrade=upgrade)
+            run_index(
+                conn,
+                library_dir,
+                workers=workers,
+                upgrade=upgrade,
+                playlists_first=playlists_first,
+                playlists_only=playlists_only,
+            )
         elif choice == "7":
             print_stats(conn, library_dir, db_path)
         elif choice in ("0", "q", "quit", "exit"):
@@ -1015,6 +1092,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_idx = sub.add_parser("index", help="Indexer/mettre à jour la bibliothèque dans SQLite")
     p_idx.add_argument("--tags-only", action="store_true", help="Lire uniquement les tags ID3 sans analyse audio")
     p_idx.add_argument("--upgrade", action="store_true", help="Ré-analyser les anciens titres v1 vers l'analyse enrichie v2 (MFCC, tonalité, voix…)")
+    p_idx.add_argument("--playlists-first", action="store_true", help="Analyser en priorité les titres présents dans vos playlists enregistrées")
+    p_idx.add_argument("--playlists-only", action="store_true", help="Analyser uniquement les titres présents dans vos playlists enregistrées")
     p_idx.add_argument("--limit", type=int, default=None, help="Limiter le nombre de fichiers analysés (utile pour tester)")
     p_idx.add_argument("--workers", type=int, default=argparse.SUPPRESS, help="Nombre de threads parallèles pour l'analyse audio")
 
@@ -1036,20 +1115,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_mood.add_argument("--save", default=None, help="Enregistrer la playlist en base sous ce nom")
     p_mood.add_argument("--minutes", type=float, default=60.0, help="Durée cible en minutes (défaut : 60)")
     p_mood.add_argument("--count", type=int, default=None, help="Nombre de titres (prioritaire sur --minutes)")
+    p_mood.add_argument("--mb", type=float, default=None, help="Taille cible en Mo (ex. 700, prioritaire sur --minutes)")
     p_mood.add_argument("--max-artist", type=int, default=2, help="Max titres par artiste (défaut : 2)")
+    p_mood.add_argument("--exclude-used", action="store_true", help="Exclure les titres déjà présents dans vos playlists enregistrées")
     p_mood.add_argument("--genre", action="append", default=None, help="Filtrer par genre (répétable)")
     p_mood.add_argument("--years", default="", help="Plage d'années (ex. 1990-1999)")
     p_mood.add_argument("--order", choices=["flow", "ramp_up", "ramp_down", "relevance"], default=None)
     p_mood.add_argument("--relative", action="store_true", help="Écrire des chemins relatifs dans le .m3u8")
 
-    p_sim = sub.add_parser("similar", help="Générer une playlist similaire à un titre ou une playlist en base")
-    p_sim.add_argument("query", help="Titre de référence (ou nom de playlist avec --from-playlist)")
+    p_sim = sub.add_parser("similar", help="Générer une playlist similaire à un titre ou à des playlists en base")
+    p_sim.add_argument("query", nargs="?", default="", help="Titre de référence (ou nom de playlist avec --from-playlist)")
     p_sim.add_argument("--from-playlist", action="store_true", help="Utiliser une playlist enregistrée comme référence")
+    p_sim.add_argument("--from-all-playlists", action="store_true", help="Utiliser l'ensemble de vos playlists enregistrées comme référence")
     p_sim.add_argument("-o", "--output", default=None, help="Fichier .m3u8 de sortie")
     p_sim.add_argument("--save", default=None, help="Enregistrer la playlist en base sous ce nom")
     p_sim.add_argument("--minutes", type=float, default=60.0)
     p_sim.add_argument("--count", type=int, default=None)
+    p_sim.add_argument("--mb", type=float, default=None, help="Taille cible en Mo (ex. 700)")
     p_sim.add_argument("--max-artist", type=int, default=2)
+    p_sim.add_argument("--exclude-used", action="store_true", help="Exclure les titres déjà présents dans vos playlists enregistrées")
     p_sim.add_argument("--relative", action="store_true")
 
     return p
@@ -1068,6 +1152,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 workers=args.workers,
                 tags_only=args.tags_only,
                 upgrade=args.upgrade,
+                playlists_first=args.playlists_first,
+                playlists_only=args.playlists_only,
                 limit=args.limit,
             )
             return 0
@@ -1100,15 +1186,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 return 2
             tracks = load_tracks(conn, analyzed_only=True)
             y_min, y_max = parse_year_range(args.years)
+            exclude_paths = get_playlist_track_paths(conn) if args.exclude_used else None
+            use_minutes = None if (args.count or args.mb) else args.minutes
             pl = generate_mood_playlist(
                 tracks,
                 args.mood,
-                target_minutes=None if args.count else args.minutes,
+                target_minutes=use_minutes,
                 target_count=args.count,
+                target_mb=args.mb,
                 max_per_artist=args.max_artist,
                 genres=args.genre,
                 year_min=y_min,
                 year_max=y_max,
+                exclude_paths=exclude_paths,
                 order_mode=args.order,
             )
             if not pl:
@@ -1130,9 +1220,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         "genres": args.genre,
                         "year_min": y_min,
                         "year_max": y_max,
-                        "target_minutes": None if args.count else args.minutes,
+                        "target_minutes": use_minutes,
                         "target_count": args.count,
+                        "target_mb": args.mb,
                         "max_per_artist": args.max_artist,
+                        "exclude_used": args.exclude_used,
                     },
                     order_mode=args.order or MOODS[args.mood].default_order,
                     last_export_path=exported,
@@ -1144,7 +1236,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(red("Précisez au moins -o <fichier.m3u8> ou --save <nom>."), file=sys.stderr)
                 return 2
             tracks = load_tracks(conn, analyzed_only=True)
-            if args.from_playlist:
+            exclude_paths = get_playlist_track_paths(conn) if args.exclude_used else None
+            use_minutes = None if (args.count or args.mb) else args.minutes
+            if args.from_all_playlists:
+                used_paths = get_playlist_track_paths(conn)
+                seeds = [t for t in tracks if t.path in used_paths and t.analyzed]
+                if not seeds:
+                    print(red("Aucun titre analysé dans vos playlists enregistrées."), file=sys.stderr)
+                    return 1
+                include_seeds = False
+                title = f"Radio dans l'esprit de vos playlists ({len(seeds)} réf.)"
+            elif args.from_playlist:
+                if not args.query:
+                    print(red("Précisez le nom de la playlist source."), file=sys.stderr)
+                    return 2
                 src_pl, src_tracks = get_playlist(conn, args.query)
                 if not src_pl:
                     print(red(f"Playlist introuvable en base : {args.query}"), file=sys.stderr)
@@ -1156,6 +1261,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 include_seeds = False
                 title = f"Radio similaire à « {src_pl.name} »"
             else:
+                if not args.query:
+                    print(red("Précisez un titre de référence (ou --from-all-playlists)."), file=sys.stderr)
+                    return 2
                 matches = search_tracks(tracks, args.query, limit=1)
                 if not matches:
                     print(red(f"Aucun titre trouvé pour : {args.query}"), file=sys.stderr)
@@ -1167,11 +1275,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             pl = generate_similar_playlist(
                 tracks,
                 seeds,
-                target_minutes=None if args.count else args.minutes,
+                target_minutes=use_minutes,
                 target_count=args.count,
+                target_mb=args.mb,
                 max_per_artist=args.max_artist,
                 include_seeds=include_seeds,
+                exclude_paths=exclude_paths,
             )
+            if not pl:
+                print(yellow("Aucun titre disponible avec ces critères."), file=sys.stderr)
+                return 1
             print_playlist_table(pl, title)
             exported = ""
             if args.output:
@@ -1186,9 +1299,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     params={
                         "seed_paths": [s.path for s in seeds],
                         "include_seeds": include_seeds,
-                        "target_minutes": None if args.count else args.minutes,
+                        "target_minutes": use_minutes,
                         "target_count": args.count,
+                        "target_mb": args.mb,
                         "max_per_artist": args.max_artist,
+                        "exclude_used": args.exclude_used,
                     },
                     order_mode="flow",
                     last_export_path=exported,
