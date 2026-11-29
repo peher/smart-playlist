@@ -79,10 +79,18 @@ def main() -> None:
             p = os.path.join(lib, art, alb, f"{art} - {i:02d} - {tit}.mp3")
             synth_mp3(p, expr, art, alb, tit, gen, yr, mono=mono)
 
+        # Also add a non-UTF-8 (raw Latin-1 0xe9) filename to verify graceful skip without crash
+        bad_dir = os.path.join(lib, "BadEncoding").encode("utf-8")
+        os.makedirs(bad_dir, exist_ok=True)
+        bad_mp3 = os.path.join(bad_dir, b"Chanson_\xe9t\xe9.mp3")
+        with open(bad_mp3, "wb") as fh:
+            fh.write(b"")
+
         # 1. Incremental index
         conn = open_db(db_path)
         r1 = sync_library(conn, library_dir=lib, workers=4)
         assert r1["on_disk"] == 8 and r1["tagged"] == 8 and r1["analyzed"] == 8 and r1["errors"] == 0, r1
+        assert r1["bad_encoding"] == 1 and "Chanson_été.mp3" in r1["bad_paths"][0], r1
 
         r2 = sync_library(conn, library_dir=lib, workers=4)
         assert r2["tagged"] == 0 and r2["analyzed"] == 0 and r2["removed"] == 0, r2

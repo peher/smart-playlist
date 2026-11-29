@@ -226,6 +226,17 @@ def run_index(
             + (f", {res['errors']} erreurs." if res["errors"] else ".")
         )
     )
+    bad_paths = res.get("bad_paths") or []
+    if bad_paths:
+        print(
+            yellow(
+                f"Attention : {len(bad_paths)} fichier(s) ignoré(s) car leur chemin contient des octets non UTF-8 (probablement Latin-1) :"
+            )
+        )
+        for bp in bad_paths[:10]:
+            print(yellow(f"  - {bp}"))
+        if len(bad_paths) > 10:
+            print(yellow(f"  ... et {len(bad_paths) - 10} autre(s)."))
 
 
 def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> None:

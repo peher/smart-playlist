@@ -135,6 +135,31 @@ def normalize_search(text: str) -> str:
     return stripped.casefold().strip()
 
 
+def sanitize_utf8(text: str) -> str:
+    """Ensure a string contains no lone UTF-16 surrogates (which SQLite rejects)."""
+    if not text:
+        return ""
+    try:
+        text.encode("utf-8")
+        return text
+    except UnicodeEncodeError:
+        raw = text.encode("utf-8", "surrogateescape")
+        for enc in ("utf-8", "cp1252", "latin-1"):
+            try:
+                return raw.decode(enc)
+            except UnicodeDecodeError:
+                continue
+        return raw.decode("utf-8", "replace")
+
+
+def is_valid_utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def open_db(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(db_path))
     os.makedirs(parent, exist_ok=True)
@@ -211,11 +236,19 @@ def _read_mp3_tags(path: str, library_dir: str) -> Tuple[str, str, str, str, Opt
     if not title:
         title = Path(path).stem
 
-    return artist, album, title, genre, year, round(duration, 2)
+    return (
+        sanitize_utf8(artist),
+        sanitize_utf8(album),
+        sanitize_utf8(title),
+        sanitize_utf8(genre),
+        year,
+        round(duration, 2),
+    )
 
 
-def _walk_audio_files(library_dir: str) -> List[Tuple[str, float, int]]:
+def _walk_audio_files(library_dir: str) -> Tuple[List[Tuple[str, float, int]], List[str]]:
     results: List[Tuple[str, float, int]] = []
+    bad_paths: List[str] = []
     for root, dirs, files in os.walk(library_dir):
         dirs.sort()
         files.sort()
@@ -224,12 +257,15 @@ def _walk_audio_files(library_dir: str) -> List[Tuple[str, float, int]]:
             if ext not in AUDIO_EXTENSIONS:
                 continue
             full = os.path.join(root, fname)
+            if not is_valid_utf8(full):
+                bad_paths.append(sanitize_utf8(full))
+                continue
             try:
                 st = os.stat(full)
                 results.append((full, float(st.st_mtime), int(st.st_size)))
             except OSError:
                 continue
-    return results
+    return results, bad_paths
 
 
 def _row_to_track(row: sqlite3.Row) -> Track:
@@ -477,6 +513,8 @@ def delete_playlist(conn: sqlite3.Connection, playlist_id: int) -> None:
 def ensure_track_indexed(conn: sqlite3.Connection, path: str, library_dir: str = DEFAULT_LIBRARY_DIR) -> Optional[Track]:
     """Ensure a single existing audio file is present in `tracks` (reads ID3 tags if new)."""
     abs_path = os.path.abspath(path)
+    if not is_valid_utf8(abs_path):
+        return None
     row = conn.execute("SELECT * FROM tracks WHERE path = ?", (abs_path,)).fetchone()
     if row:
         return _row_to_track(row)
@@ -516,7 +554,7 @@ def sync_library(
         raise FileNotFoundError(f"Dossier de bibliothèque introuvable : {library_dir}")
 
     t_start = time.monotonic()
-    disk_files = _walk_audio_files(library_dir)
+    disk_files, bad_paths = _walk_audio_files(library_dir)
     disk_map = {p: (mt, sz) for p, mt, sz in disk_files}
 
     existing: Dict[str, Tuple[float, int, int]] = {}
@@ -725,5 +763,7 @@ def sync_library(
         "tagged": tagged_count,
         "analyzed": analyzed_count,
         "errors": errors,
+        "bad_encoding": len(bad_paths),
+        "bad_paths": bad_paths,
         "interrupted": int(interrupted),
     }
