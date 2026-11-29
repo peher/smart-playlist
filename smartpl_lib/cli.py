@@ -262,9 +262,13 @@ def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> Non
     if pls:
         print("  Playlists :")
         for pl in pls:
+            audio_info = ""
+            if pl.analyzed_count > 0:
+                bpm_txt = f"{pl.avg_bpm:.0f} BPM" if pl.avg_bpm > 0 else "- BPM"
+                audio_info = f", {bpm_txt}, énerg {pl.avg_energy:.2f} {energy_bar(pl.avg_energy)}"
             print(
                 f"    - {pl.name:24} ({pl.track_count} titres, "
-                f"{fmt_duration(pl.total_duration)}, {fmt_size_mb(pl.total_size)})"
+                f"{fmt_duration(pl.total_duration)}, {fmt_size_mb(pl.total_size)}{audio_info})"
             )
     if st["top_genres"]:
         print("  Genres principaux:")
@@ -276,7 +280,15 @@ def print_playlist_table(tracks: Sequence[Track], title: str) -> None:
     print()
     total_dur = sum(t.duration for t in tracks)
     total_size = sum(t.size for t in tracks)
-    print(bold(f"=== {title} ({len(tracks)} titres — {fmt_duration(total_dur)} — {fmt_size_mb(total_size)}) ==="))
+    analyzed = [t for t in tracks if t.analyzed]
+    summary_parts = [f"{len(tracks)} titres", fmt_duration(total_dur), fmt_size_mb(total_size)]
+    if analyzed:
+        bpms = [t.bpm for t in analyzed if t.bpm > 0]
+        if bpms:
+            summary_parts.append(f"moy. {sum(bpms) / len(bpms):.0f} BPM")
+        avg_e = sum(t.energy for t in analyzed) / len(analyzed)
+        summary_parts.append(f"énerg {avg_e:.2f} {energy_bar(avg_e)}")
+    print(bold(f"=== {title} ({' — '.join(summary_parts)}) ==="))
     header = f"{'#':>3}  {'Artiste':22}  {'Titre':28}  {'Genre':15}  {'BPM':>5}  {'Énerg':5}  {'Durée':>5}"
     print(cyan(header))
     print(dim("-" * len(header)))
@@ -295,13 +307,19 @@ def print_saved_playlists(playlists: Sequence[SavedPlaylist]) -> None:
         print(yellow("Aucune playlist enregistrée en base pour le moment."))
         return
     print(bold(f"=== Mes playlists en base ({len(playlists)}) ==="))
-    header = f"{'#':>3}  {'Nom':28}  {'Type':10}  {'Titres':>6}  {'Durée':>8}  {'Taille':>10}  {'Mise à jour':16}"
+    header = (
+        f"{'#':>3}  {'Nom':24}  {'Type':8}  {'Titres':>6}  {'Durée':>8}  {'Taille':>9}  "
+        f"{'BPM':>5}  {'Énergie':10}  {'Mise à jour':16}"
+    )
     print(cyan(header))
     print(dim("-" * len(header)))
     for i, pl in enumerate(playlists, 1):
+        bpm_s = f"{pl.avg_bpm:5.0f}" if pl.analyzed_count > 0 and pl.avg_bpm > 0 else "   - "
+        ener_s = f"{pl.avg_energy:4.2f} {energy_bar(pl.avg_energy)}" if pl.analyzed_count > 0 else "     -    "
         print(
-            f"{i:>3}  {trunc(pl.name, 28):28}  {pl.kind:10}  {pl.track_count:>6}  "
-            f"{fmt_duration(pl.total_duration):>8}  {fmt_size_mb(pl.total_size):>10}  {fmt_date(pl.updated_at):16}"
+            f"{i:>3}  {trunc(pl.name, 24):24}  {trunc(pl.kind, 8):8}  {pl.track_count:>6}  "
+            f"{fmt_duration(pl.total_duration):>8}  {fmt_size_mb(pl.total_size):>9}  "
+            f"{bpm_s}  {ener_s:10}  {fmt_date(pl.updated_at):16}"
         )
 
 

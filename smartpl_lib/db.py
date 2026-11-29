@@ -72,6 +72,9 @@ class SavedPlaylist:
     track_count: int = 0
     total_duration: float = 0.0
     total_size: int = 0
+    analyzed_count: int = 0
+    avg_bpm: float = 0.0
+    avg_energy: float = 0.0
 
 
 SCHEMA_SQL = """
@@ -366,6 +369,9 @@ def _row_to_playlist(row: sqlite3.Row) -> SavedPlaylist:
         track_count=row["track_count"] if "track_count" in row.keys() else 0,
         total_duration=row["total_duration"] if "total_duration" in row.keys() else 0.0,
         total_size=row["total_size"] if "total_size" in row.keys() else 0,
+        analyzed_count=(row["analyzed_count"] or 0) if "analyzed_count" in row.keys() else 0,
+        avg_bpm=round(row["avg_bpm"], 1) if ("avg_bpm" in row.keys() and row["avg_bpm"]) else 0.0,
+        avg_energy=round(row["avg_energy"], 2) if ("avg_energy" in row.keys() and row["avg_energy"] is not None) else 0.0,
     )
 
 
@@ -422,19 +428,23 @@ def save_playlist(
     return pl
 
 
+_PLAYLIST_SELECT_SQL = """
+    SELECT p.*,
+           COUNT(pt.track_path) AS track_count,
+           COALESCE(SUM(t.duration), 0.0) AS total_duration,
+           COALESCE(SUM(t.size), 0) AS total_size,
+           SUM(CASE WHEN t.analyzed = 1 THEN 1 ELSE 0 END) AS analyzed_count,
+           AVG(CASE WHEN t.analyzed = 1 AND t.bpm > 0 THEN t.bpm END) AS avg_bpm,
+           AVG(CASE WHEN t.analyzed = 1 THEN t.energy END) AS avg_energy
+    FROM playlists p
+    LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
+    LEFT JOIN tracks t ON t.path = pt.track_path
+"""
+
+
 def list_playlists(conn: sqlite3.Connection) -> List[SavedPlaylist]:
     rows = conn.execute(
-        """
-        SELECT p.*,
-               COUNT(pt.track_path) AS track_count,
-               COALESCE(SUM(t.duration), 0.0) AS total_duration,
-               COALESCE(SUM(t.size), 0) AS total_size
-        FROM playlists p
-        LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-        LEFT JOIN tracks t ON t.path = pt.track_path
-        GROUP BY p.id
-        ORDER BY p.updated_at DESC, p.name ASC
-        """
+        _PLAYLIST_SELECT_SQL + " GROUP BY p.id ORDER BY p.updated_at DESC, p.name ASC"
     ).fetchall()
     return [_row_to_playlist(r) for r in rows]
 
@@ -442,32 +452,12 @@ def list_playlists(conn: sqlite3.Connection) -> List[SavedPlaylist]:
 def get_playlist(conn: sqlite3.Connection, name_or_id: str | int) -> Tuple[Optional[SavedPlaylist], List[Track]]:
     if isinstance(name_or_id, int):
         row = conn.execute(
-            """
-            SELECT p.*,
-                   COUNT(pt.track_path) AS track_count,
-                   COALESCE(SUM(t.duration), 0.0) AS total_duration,
-                   COALESCE(SUM(t.size), 0) AS total_size
-            FROM playlists p
-            LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-            LEFT JOIN tracks t ON t.path = pt.track_path
-            WHERE p.id = ?
-            GROUP BY p.id
-            """,
+            _PLAYLIST_SELECT_SQL + " WHERE p.id = ? GROUP BY p.id",
             (name_or_id,),
         ).fetchone()
     else:
         row = conn.execute(
-            """
-            SELECT p.*,
-                   COUNT(pt.track_path) AS track_count,
-                   COALESCE(SUM(t.duration), 0.0) AS total_duration,
-                   COALESCE(SUM(t.size), 0) AS total_size
-            FROM playlists p
-            LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-            LEFT JOIN tracks t ON t.path = pt.track_path
-            WHERE p.name = ?
-            GROUP BY p.id
-            """,
+            _PLAYLIST_SELECT_SQL + " WHERE p.name = ? GROUP BY p.id",
             (name_or_id,),
         ).fetchone()
         if not row:
