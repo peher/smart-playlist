@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""End-to-end test suite for smart-playlist (analyzer, SQLite cache, playlists DB, M3U import/export, CLI)."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT_DIR)
+
+from smartpl_lib.db import (
+    delete_playlist,
+    get_playlist,
+    get_stats,
+    list_playlists,
+    load_tracks,
+    open_db,
+    rename_playlist,
+    save_playlist,
+    sync_library,
+)
+from smartpl_lib.engine import (
+    CustomCriteria,
+    generate_custom_playlist,
+    generate_mood_playlist,
+    generate_similar_playlist,
+    search_artists,
+    search_tracks,
+)
+from smartpl_lib.m3u import import_m3u_file, import_m3u_path, write_m3u8
+
+
+def synth_mp3(path: str, expr: str, artist: str, album: str, title: str, genre: str, year: str, mono: bool = False) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cmd = [
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-f", "lavfi", "-i", f"aevalsrc='{expr}':s=44100:d=20",
+    ]
+    if mono:
+        cmd += ["-ac", "1"]
+    cmd += ["-b:a", "128k", path]
+    subprocess.run(cmd, check=True)
+    subprocess.run(
+        ["eyeD3", "-a", artist, "-A", album, "-t", title, "-G", genre, "--recording-date", year, "--to-v2.3", path],
+        capture_output=True,
+        check=True,
+    )
+
+
+def main() -> None:
+    tmp = tempfile.mkdtemp(prefix="smartpl_e2e_")
+    try:
+        lib = os.path.join(tmp, "mp3")
+        db_path = os.path.join(tmp, "cache", "library.db")
+        pl_dir = os.path.join(lib, "playlists")
+
+        specs = [
+            ("Érik Satie", "Gymnopédies", "Douceur Matinale", "Ambient", "1998", True,
+             "0.09*sin(2*PI*220*t)+0.04*sin(2*PI*330*t)"),
+            ("Brian Eno", "Apollo", "Floating Clouds", "Ambient", "1983", False,
+             "0.10*sin(2*PI*196*t)+0.05*sin(2*PI*293*t)"),
+            ("The Durutti Column", "Renascent", "Nocturne Sombre", "Post-Rock", "2026", False,
+             "0.18*sin(2*PI*110*t)*(0.7+0.3*sin(2*PI*1.3*t))+0.06*sin(2*PI*165*t)"),
+            ("Portishead", "Dummy", "Midnight Rain", "Trip-Hop", "1994", False,
+             "0.22*sin(2*PI*95*t)*exp(-4*mod(t,60/82))+0.07*sin(2*PI*240*t)"),
+            ("Daft Punk", "Discovery", "Groove Machine", "Electronic", "2001", False,
+             "0.55*sin(2*PI*75*t)*exp(-10*mod(t,0.5))+0.18*sin(2*PI*1200*t)*exp(-20*mod(t+0.25,0.5))"),
+            ("Justice", "Cross", "Bass Pulse", "Electronic", "2007", False,
+             "0.58*sin(2*PI*70*t)*exp(-10*mod(t,60/122))+0.20*sin(2*PI*1400*t)*exp(-22*mod(t+30/122,60/122))"),
+            ("Noir Désir", "Tostaky", "Énergie Pure", "Rock français", "1992", False,
+             "0.60*sin(2*PI*100*t)*exp(-14*mod(t,60/145))+0.35*sin(2*PI*2400*t)*exp(-25*mod(t+30/145,60/145))+0.25*sin(2*PI*4800*t)*exp(-28*mod(t,30/145))"),
+            ("Noir Désir", "Tostaky", "Rage Rapide", "Rock français", "1992", False,
+             "0.62*sin(2*PI*110*t)*exp(-14*mod(t,60/150))+0.38*sin(2*PI*2600*t)*exp(-25*mod(t+30/150,60/150))+0.28*sin(2*PI*5000*t)*exp(-28*mod(t,30/150))"),
+        ]
+
+        for i, (art, alb, tit, gen, yr, mono, expr) in enumerate(specs, 1):
+            p = os.path.join(lib, art, alb, f"{art} - {i:02d} - {tit}.mp3")
+            synth_mp3(p, expr, art, alb, tit, gen, yr, mono=mono)
+
+        # 1. Incremental index
+        conn = open_db(db_path)
+        r1 = sync_library(conn, library_dir=lib, workers=4)
+        assert r1["on_disk"] == 8 and r1["tagged"] == 8 and r1["analyzed"] == 8 and r1["errors"] == 0, r1
+
+        r2 = sync_library(conn, library_dir=lib, workers=4)
+        assert r2["tagged"] == 0 and r2["analyzed"] == 0 and r2["removed"] == 0, r2
+
+        st = get_stats(conn)
+        assert st["total"] == 8 and st["analyzed"] == 8 and st["artists"] == 7, st
+
+        tracks = load_tracks(conn, analyzed_only=True)
+        by_title = {t.title: t for t in tracks}
+
+        # 2. Acoustic accuracy (including BPM octave fix!)
+        assert by_title["Énergie Pure"].energy > by_title["Douceur Matinale"].energy + 0.3
+        assert by_title["Énergie Pure"].brightness > by_title["Nocturne Sombre"].brightness + 0.25
+        assert 115 <= by_title["Groove Machine"].bpm <= 125, by_title["Groove Machine"].bpm
+        assert 140 <= by_title["Énergie Pure"].bpm <= 152, by_title["Énergie Pure"].bpm
+        for t in tracks:
+            s = t.bass_ratio + t.mid_ratio + t.treble_ratio
+            assert 0.98 <= s <= 1.02, f"band ratios sum={s} for {t.title}"
+
+        # Simulate 3m30s durations in SQLite + in-memory so CLI commands also pass 45s filter
+        conn.execute("UPDATE tracks SET duration = 210.0")
+        conn.commit()
+        tracks = load_tracks(conn, analyzed_only=True)
+        by_title = {t.title: t for t in tracks}
+
+        # 3. Mood, Radio & Custom playlist generation
+        calm_pl = generate_mood_playlist(tracks, "calme", target_count=3, max_per_artist=1)
+        assert len(calm_pl) == 3
+        assert {"Douceur Matinale", "Floating Clouds"} & {t.title for t in calm_pl}
+
+        ener_pl = generate_mood_playlist(tracks, "energique", target_count=3, max_per_artist=1)
+        assert len({t.artist for t in ener_pl}) == len(ener_pl)
+        assert any(t.artist == "Noir Désir" for t in ener_pl)
+
+        sim_pl = generate_similar_playlist(tracks, [by_title["Groove Machine"]], target_count=3, max_per_artist=1)
+        assert sim_pl[0].title == "Groove Machine"
+        assert "Bass Pulse" in [t.title for t in sim_pl]
+
+        cust_pl = generate_custom_playlist(
+            tracks,
+            CustomCriteria(genres=["Rock français"], year_min=1990, year_max=1995),
+            target_count=5,
+            max_per_artist=2,
+        )
+        assert len(cust_pl) == 2 and all(t.artist == "Noir Désir" for t in cust_pl)
+
+        assert len(search_tracks(tracks, "erik satie")) == 1
+        assert len(search_artists(tracks, "noir desir")) == 1
+
+        # 4. Save, list, rename, delete playlists in SQLite
+        saved = save_playlist(conn, "Soirée Électro", ener_pl, kind="mood", params={"mood": "energique"})
+        assert saved.track_count == 3 and saved.name == "Soirée Électro"
+        rename_playlist(conn, saved.id, "Rock & Électro")
+        got_pl, got_tracks = get_playlist(conn, "rock & electro")  # accent/case-insensitive lookup
+        assert got_pl is not None and got_pl.name == "Rock & Électro" and len(got_tracks) == 3
+
+        # 5. Export M3U8 (relative & absolute)
+        out_rel = os.path.join(pl_dir, "test_rel.m3u8")
+        out_abs = os.path.join(pl_dir, "test_abs.m3u8")
+        write_m3u8(ener_pl, out_rel, relative_paths=True)
+        write_m3u8(ener_pl, out_abs, relative_paths=False)
+        rel_txt = open(out_rel, encoding="utf-8").read()
+        abs_txt = open(out_abs, encoding="utf-8").read()
+        assert rel_txt.startswith("#EXTM3U\n#EXTINF:210,")
+        assert "../" in rel_txt and lib not in rel_txt
+        assert lib in abs_txt
+
+        # 6. Import existing M3U / M3U8 playlists (relative, Windows remapped, Latin-1, missing track, folder)
+        legacy_dir = os.path.join(tmp, "legacy_playlists")
+        os.makedirs(legacy_dir, exist_ok=True)
+        # Playlist A: Latin-1 with Windows drive letter + backslashes + 1 missing file
+        win_m3u = os.path.join(legacy_dir, "Mes Electro.m3u")
+        win_content = (
+            "#EXTM3U\r\n"
+            "#EXTINF:210,Daft Punk - Groove Machine\r\n"
+            "Z:\\musique\\Daft Punk\\Discovery\\Daft Punk - 05 - Groove Machine.mp3\r\n"
+            "#EXTINF:210,Noir Désir - Énergie Pure\r\n"
+            "file:///mnt/oldnas/mp3/Noir%20D%C3%A9sir/Tostaky/Noir%20D%C3%A9sir%20-%2007%20-%20%C3%89nergie%20Pure.mp3\r\n"
+            "Z:\\musique\\Introuvable\\Album\\absent.mp3\r\n"
+        )
+        with open(win_m3u, "wb") as fh:
+            fh.write(win_content.encode("latin-1"))
+
+        rep_rel = import_m3u_file(conn, out_rel, library_dir=lib, name="Import Relatif")
+        assert rep_rel.matched == 3 and not rep_rel.missing and rep_rel.playlist is not None
+
+        reps_dir = import_m3u_path(conn, legacy_dir, library_dir=lib)
+        assert len(reps_dir) == 1
+        assert reps_dir[0].matched == 2 and len(reps_dir[0].missing) == 1
+        assert reps_dir[0].playlist is not None and reps_dir[0].playlist.name == "Mes Electro"
+
+        # 7. CLI subcommands (playlists, import, export, mood --save, similar --from-playlist, interactive)
+        smartpl_bin = os.path.join(ROOT_DIR, "smartpl")
+        base_cmd = [smartpl_bin, "--library", lib, "--db", db_path]
+
+        p_list = subprocess.run(base_cmd + ["playlists"], capture_output=True, text=True, check=True)
+        assert "Mes Electro" in p_list.stdout and "Import Relatif" in p_list.stdout
+
+        reexp = os.path.join(tmp, "reexport.m3u8")
+        subprocess.run(base_cmd + ["export", "Mes Electro", "-o", reexp, "--relative"], capture_output=True, text=True, check=True)
+        assert os.path.isfile(reexp) and "Groove Machine.mp3" in open(reexp, encoding="utf-8").read()
+
+        sim_out = os.path.join(tmp, "sim_from_pl.m3u8")
+        subprocess.run(
+            base_cmd + ["similar", "Mes Electro", "--from-playlist", "--save", "Radio Mes Electro", "-o", sim_out, "--count", "3"],
+            capture_output=True, text=True, check=True,
+        )
+        assert os.path.isfile(sim_out)
+        rad_pl, rad_tr = get_playlist(conn, "Radio Mes Electro")
+        assert rad_pl is not None and len(rad_tr) == 3
+
+        # Interactive smoke test (status + quit)
+        p_int = subprocess.run(base_cmd, input="7\n0\n", capture_output=True, text=True, check=True)
+        assert "Statistiques de la bibliothèque" in p_int.stdout
+        assert "Playlists en base" in p_int.stdout
+        assert "À bientôt" in p_int.stdout
+
+        delete_playlist(conn, saved.id)
+        assert len(list_playlists(conn)) == 3
+
+        conn.close()
+        print("ALL_SMARTPL_TESTS_PASSED")
+    finally:
+        shutil.rmtree(tmp)
+
+
+if __name__ == "__main__":
+    main()

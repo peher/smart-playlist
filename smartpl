@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Entry point for smartpl (resolves symlinks cleanly when linked in ~/bin)."""
+
+import os
+import sys
+
+SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+
+from smartpl_lib.cli import main
+
+if __name__ == "__main__":
+    sys.exit(main())

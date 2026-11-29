@@ -1,0 +1,1106 @@
+"""Interactive French terminal wizard and CLI for smart-playlist."""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import os
+import re
+import sqlite3
+import sys
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from . import __version__
+from .db import (
+    DEFAULT_DB_PATH,
+    DEFAULT_LIBRARY_DIR,
+    SavedPlaylist,
+    Track,
+    delete_playlist,
+    get_playlist,
+    get_stats,
+    list_playlists,
+    load_tracks,
+    open_db,
+    rename_playlist,
+    save_playlist,
+    sync_library,
+    update_playlist_export,
+)
+from .engine import (
+    MOODS,
+    CustomCriteria,
+    generate_custom_playlist,
+    generate_mood_playlist,
+    generate_similar_playlist,
+    order_tracks,
+    search_artists,
+    search_tracks,
+)
+from .m3u import ImportReport, import_m3u_path, write_m3u8
+
+USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+
+
+def _c(text: str, code: str) -> str:
+    if not USE_COLOR:
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
+def bold(s: str) -> str:
+    return _c(s, "1")
+
+
+def cyan(s: str) -> str:
+    return _c(s, "36")
+
+
+def green(s: str) -> str:
+    return _c(s, "32")
+
+
+def yellow(s: str) -> str:
+    return _c(s, "33")
+
+
+def red(s: str) -> str:
+    return _c(s, "31")
+
+
+def dim(s: str) -> str:
+    return _c(s, "2")
+
+
+def fmt_duration(seconds: float) -> str:
+    s = max(0, int(round(seconds)))
+    h, rem = divmod(s, 3600)
+    m, sec = divmod(rem, 60)
+    if h > 0:
+        return f"{h}h{m:02d}m{sec:02d}s"
+    return f"{m:d}:{sec:02d}"
+
+
+def fmt_date(ts: float) -> str:
+    return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+
+
+def energy_bar(val: float, width: int = 5) -> str:
+    filled = max(0, min(width, int(round(val * width))))
+    return "█" * filled + "░" * (width - filled)
+
+
+def trunc(s: str, width: int) -> str:
+    if len(s) <= width:
+        return s
+    return s[: max(1, width - 1)] + "…"
+
+
+def slugify(text: str) -> str:
+    s = re.sub(r"[^\w\s-]", "", text, flags=re.U).strip().lower()
+    s = re.sub(r"[-\s]+", "_", s)
+    return s or "playlist"
+
+
+def ask(prompt: str, default: Optional[str] = None) -> str:
+    suffix = f" [{default}]" if default is not None else ""
+    try:
+        ans = input(f"{prompt}{suffix} : ").strip()
+    except EOFError:
+        return default or ""
+    return ans if ans else (default or "")
+
+
+def ask_yes_no(prompt: str, default: bool = True) -> bool:
+    hint = "O/n" if default else "o/N"
+    while True:
+        ans = ask(f"{prompt} ({hint})").lower()
+        if not ans:
+            return default
+        if ans in ("o", "oui", "y", "yes"):
+            return True
+        if ans in ("n", "non", "no"):
+            return False
+        print(yellow("Répondez par o (oui) ou n (non)."))
+
+
+def ask_int(
+    prompt: str,
+    default: Optional[int] = None,
+    min_v: Optional[int] = None,
+    max_v: Optional[int] = None,
+) -> Optional[int]:
+    while True:
+        raw = ask(prompt, str(default) if default is not None else None)
+        if raw == "":
+            return None
+        try:
+            v = int(raw)
+        except ValueError:
+            print(yellow("Veuillez entrer un nombre entier."))
+            continue
+        if min_v is not None and v < min_v:
+            print(yellow(f"Minimum autorisé : {min_v}."))
+            continue
+        if max_v is not None and v > max_v:
+            print(yellow(f"Maximum autorisé : {max_v}."))
+            continue
+        return v
+
+
+def ask_float(
+    prompt: str,
+    default: Optional[float] = None,
+    min_v: Optional[float] = None,
+    max_v: Optional[float] = None,
+) -> Optional[float]:
+    while True:
+        raw = ask(prompt, str(default) if default is not None else None)
+        if raw == "":
+            return None
+        try:
+            v = float(raw.replace(",", "."))
+        except ValueError:
+            print(yellow("Veuillez entrer un nombre valide."))
+            continue
+        if min_v is not None and v < min_v:
+            print(yellow(f"Minimum autorisé : {min_v}."))
+            continue
+        if max_v is not None and v > max_v:
+            print(yellow(f"Maximum autorisé : {max_v}."))
+            continue
+        return v
+
+
+def print_progress(phase: str, done: int, total: int, elapsed: float) -> None:
+    if total <= 0:
+        return
+    pct = done * 100.0 / total
+    rate = done / elapsed if elapsed > 0.1 else 0.0
+    eta = (total - done) / rate if rate > 0 else 0.0
+    label = "Tags ID3" if phase == "tags" else "Analyse audio"
+    bar_w = 24
+    filled = int(round(bar_w * done / total))
+    bar = "█" * filled + "░" * (bar_w - filled)
+    msg = (
+        f"\r  {label:14} [{bar}] {done}/{total} ({pct:5.1f}%) "
+        f"| {rate:4.1f}/s | reste ~{fmt_duration(eta)}   "
+    )
+    sys.stdout.write(msg)
+    sys.stdout.flush()
+    if done >= total:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
+
+def run_index(
+    conn: sqlite3.Connection,
+    library_dir: str,
+    workers: Optional[int] = None,
+    tags_only: bool = False,
+    limit: Optional[int] = None,
+) -> None:
+    print()
+    print(bold(f"Indexation incrémentale de : {library_dir}"))
+    print(dim("(Vous pouvez interrompre avec Ctrl+C à tout moment ; la progression est sauvegardée.)"))
+    try:
+        res = sync_library(
+            conn,
+            library_dir=library_dir,
+            workers=workers,
+            tags_only=tags_only,
+            limit=limit,
+            progress_cb=print_progress,
+        )
+    except FileNotFoundError as exc:
+        print(red(f"\nErreur : {exc}"))
+        return
+
+    print()
+    if res["interrupted"]:
+        print(yellow("Indexation interrompue proprement (progression enregistrée dans SQLite)."))
+    print(
+        green(
+            f"Terminé : {res['on_disk']} MP3 détectés, {res['tagged']} tags mis à jour, "
+            f"{res['analyzed']} analyses audio ajoutées, {res['removed']} supprimés"
+            + (f", {res['errors']} erreurs." if res["errors"] else ".")
+        )
+    )
+
+
+def print_stats(conn: sqlite3.Connection, library_dir: str, db_path: str) -> None:
+    st = get_stats(conn)
+    print()
+    print(bold("=== Statistiques de la bibliothèque ==="))
+    print(f"  Dossier source   : {library_dir}")
+    print(f"  Cache SQLite     : {db_path}")
+    print(f"  Titres indexés   : {st['total']} (analysés audio : {st['analyzed']})")
+    print(f"  Artistes / Albums: {st['artists']} artistes / {st['albums']} albums")
+    print(f"  Playlists en base: {st['playlists']}")
+    print(f"  Durée totale     : {fmt_duration(st['total_duration'])}")
+    if st["analyzed"]:
+        print(f"  BPM moyen        : {st['avg_bpm']} BPM")
+        print(f"  Énergie moyenne  : {st['avg_energy']} ({energy_bar(st['avg_energy'])})")
+    if st["top_genres"]:
+        print("  Genres principaux:")
+        for g, cnt in st["top_genres"]:
+            print(f"    - {g:24} ({cnt} titres)")
+
+
+def print_playlist_table(tracks: Sequence[Track], title: str) -> None:
+    print()
+    total_dur = sum(t.duration for t in tracks)
+    print(bold(f"=== {title} ({len(tracks)} titres — {fmt_duration(total_dur)}) ==="))
+    header = f"{'#':>3}  {'Artiste':22}  {'Titre':28}  {'Genre':15}  {'BPM':>5}  {'Énerg':5}  {'Durée':>5}"
+    print(cyan(header))
+    print(dim("-" * len(header)))
+    for i, t in enumerate(tracks, 1):
+        bpm_s = f"{t.bpm:5.0f}" if t.analyzed and t.bpm > 0 else "   - "
+        ener_s = energy_bar(t.energy) if t.analyzed else "  -  "
+        print(
+            f"{i:>3}  {trunc(t.artist or '?', 22):22}  {trunc(t.title or '?', 28):28}  "
+            f"{trunc(t.genre or '-', 15):15}  {bpm_s}  {ener_s}  {fmt_duration(t.duration):>5}"
+        )
+
+
+def print_saved_playlists(playlists: Sequence[SavedPlaylist]) -> None:
+    print()
+    if not playlists:
+        print(yellow("Aucune playlist enregistrée en base pour le moment."))
+        return
+    print(bold(f"=== Mes playlists en base ({len(playlists)}) ==="))
+    header = f"{'#':>3}  {'Nom':28}  {'Type':10}  {'Titres':>6}  {'Durée':>8}  {'Mise à jour':16}"
+    print(cyan(header))
+    print(dim("-" * len(header)))
+    for i, pl in enumerate(playlists, 1):
+        print(
+            f"{i:>3}  {trunc(pl.name, 28):28}  {pl.kind:10}  {pl.track_count:>6}  "
+            f"{fmt_duration(pl.total_duration):>8}  {fmt_date(pl.updated_at):16}"
+        )
+
+
+def ask_target_and_mix() -> Tuple[Optional[float], Optional[int], int]:
+    print()
+    mode = ask("Objectif : (1) Durée en minutes  (2) Nombre de titres", "1")
+    target_minutes: Optional[float] = None
+    target_count: Optional[int] = None
+    if mode == "2":
+        target_count = ask_int("Nombre de titres souhaité", 20, min_v=1, max_v=500)
+    else:
+        target_minutes = ask_float("Durée cible en minutes", 60, min_v=5, max_v=600)
+    max_artist = ask_int("Maximum de titres par artiste (0 = illimité)", 2, min_v=0, max_v=50)
+    return target_minutes, target_count, max_artist if max_artist is not None else 2
+
+
+def default_playlist_dir(library_dir: str) -> str:
+    cand = os.path.join(library_dir, "playlists")
+    if os.path.isdir(cand) and os.access(cand, os.W_OK):
+        return cand
+    if os.path.isdir(library_dir) and os.access(library_dir, os.W_OK):
+        return cand
+    return os.getcwd()
+
+
+def prompt_export_m3u8(
+    tracks: Sequence[Track],
+    default_slug: str,
+    library_dir: str,
+    default_export_path: str = "",
+) -> Optional[str]:
+    if default_export_path:
+        default_dir = os.path.dirname(default_export_path)
+        default_name = os.path.basename(default_export_path)
+    else:
+        default_dir = default_playlist_dir(library_dir)
+        today = datetime.date.today().isoformat()
+        default_name = f"{slugify(default_slug)}_{today}.m3u8"
+
+    out_dir = ask("Dossier de destination", default_dir)
+    fname = ask("Nom du fichier (.m3u8)", default_name)
+    if not fname.lower().endswith((".m3u8", ".m3u")):
+        fname += ".m3u8"
+    rel = ask_yes_no("Utiliser des chemins relatifs (recommandé pour Navidrome/MPD/NAS) ?", default=True)
+    out_path = os.path.join(os.path.expanduser(out_dir), fname)
+    try:
+        written = write_m3u8(tracks, out_path, relative_paths=rel)
+        print(green(f"\nFichier M3U8 enregistré : {written}"))
+        return written
+    except OSError as exc:
+        print(red(f"\nErreur d'écriture : {exc}"))
+        return None
+
+
+def preview_and_save_loop(
+    conn: sqlite3.Connection,
+    playlist: List[Track],
+    title: str,
+    default_name: str,
+    kind: str,
+    params: Dict[str, Any],
+    order_mode: str,
+    library_dir: str,
+    regenerate_fn: Callable[[], List[Track]],
+    anchor_first: bool = False,
+) -> None:
+    current = playlist
+    cur_order = order_mode
+    while True:
+        if not current:
+            print(yellow("\nAucun titre ne correspond à ces critères."))
+            return
+        print_playlist_table(current, title)
+        print()
+        print("Actions :")
+        print("  1) Enregistrer en base SQLite + exporter en .m3u8")
+        print("  2) Enregistrer uniquement en base SQLite")
+        print("  3) Exporter uniquement en .m3u8")
+        print("  4) Régénérer (nouveau tirage)")
+        print("  5) Changer l'ordre (fluide / montée / descente / pertinence)")
+        print("  0) Retour au menu")
+        choice = ask("Votre choix", "1")
+        if choice in ("1", "2"):
+            pl_name = ask("Nom de la playlist en base", default_name)
+            exported_path = ""
+            if choice == "1":
+                exported_path = prompt_export_m3u8(current, pl_name, library_dir) or ""
+            try:
+                saved = save_playlist(
+                    conn,
+                    name=pl_name,
+                    tracks=current,
+                    kind=kind,
+                    params=params,
+                    order_mode=cur_order,
+                    last_export_path=exported_path,
+                )
+                print(green(f"Playlist enregistrée en base : « {saved.name} » ({saved.track_count} titres)."))
+            except ValueError as exc:
+                print(red(f"Erreur : {exc}"))
+            return
+        elif choice == "3":
+            prompt_export_m3u8(current, default_name, library_dir)
+            return
+        elif choice == "4":
+            current = regenerate_fn()
+        elif choice == "5":
+            print("  a) Enchaînement fluide (transitions douces BPM/énergie)")
+            print("  b) Montée en puissance (du plus calme au plus énergique)")
+            print("  c) Descente calme (du plus énergique au plus doux)")
+            print("  d) Ordre de pertinence")
+            ord_c = ask("Ordre", "a").lower()
+            order_map = {"a": "flow", "b": "ramp_up", "c": "ramp_down", "d": "relevance"}
+            cur_order = order_map.get(ord_c, "flow")
+            current = order_tracks(current, mode=cur_order, anchor_first=anchor_first and cur_order == "flow")
+        elif choice == "0":
+            return
+
+
+def regenerate_from_saved(
+    saved: SavedPlaylist,
+    all_tracks: Sequence[Track],
+    saved_tracks: Sequence[Track],
+) -> Optional[List[Track]]:
+    """Re-run generation from stored params of a saved playlist."""
+    p = saved.params or {}
+    if saved.kind == "mood" and p.get("mood") in MOODS:
+        return generate_mood_playlist(
+            all_tracks,
+            p["mood"],
+            target_minutes=p.get("target_minutes"),
+            target_count=p.get("target_count"),
+            max_per_artist=p.get("max_per_artist", 2),
+            genres=p.get("genres"),
+            year_min=p.get("year_min"),
+            year_max=p.get("year_max"),
+            order_mode=saved.order_mode if saved.order_mode in ("flow", "ramp_up", "ramp_down", "relevance") else None,
+        )
+    if saved.kind == "custom":
+        crit = CustomCriteria(
+            bpm_min=p.get("bpm_min"),
+            bpm_max=p.get("bpm_max"),
+            energy_min=p.get("energy_min"),
+            energy_max=p.get("energy_max"),
+            brightness_min=p.get("brightness_min"),
+            brightness_max=p.get("brightness_max"),
+            genres=p.get("genres"),
+            year_min=p.get("year_min"),
+            year_max=p.get("year_max"),
+        )
+        return generate_custom_playlist(
+            all_tracks,
+            crit,
+            target_minutes=p.get("target_minutes"),
+            target_count=p.get("target_count"),
+            max_per_artist=p.get("max_per_artist", 2),
+            order_mode=saved.order_mode if saved.order_mode in ("flow", "ramp_up", "ramp_down", "relevance") else "flow",
+        )
+    if saved.kind == "similar":
+        by_path = {t.path: t for t in all_tracks}
+        seed_paths = p.get("seed_paths") or []
+        seeds = [by_path[sp] for sp in seed_paths if sp in by_path]
+        if not seeds:
+            seeds = [t for t in saved_tracks if t.analyzed]
+        if not seeds:
+            return None
+        return generate_similar_playlist(
+            all_tracks,
+            seeds,
+            target_minutes=p.get("target_minutes"),
+            target_count=p.get("target_count"),
+            max_per_artist=p.get("max_per_artist", 2),
+            include_seeds=bool(p.get("include_seeds", True)),
+            order_mode=saved.order_mode if saved.order_mode in ("flow", "ramp_up", "ramp_down", "relevance") else "flow",
+        )
+    return None
+
+
+def flow_mood(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: str) -> None:
+    print()
+    print(bold("=== Choisissez une ambiance ==="))
+    mood_list = list(MOODS.values())
+    for i, m in enumerate(mood_list, 1):
+        print(f"  {i}) {bold(m.label)} — {dim(m.description)}")
+    idx = ask_int("Ambiance", 1, min_v=1, max_v=len(mood_list))
+    if idx is None:
+        return
+    mood = mood_list[idx - 1]
+
+    genres_raw = ask("Filtrer par genre(s) (séparés par virgule, Entrée = tous)", "")
+    genres = [g.strip() for g in genres_raw.split(",") if g.strip()] or None
+
+    years_raw = ask("Filtrer par années (ex. 1990-1999 ou 2010-, Entrée = toutes)", "")
+    y_min, y_max = parse_year_range(years_raw)
+
+    target_min, target_cnt, max_artist = ask_target_and_mix()
+    params = {
+        "mood": mood.key,
+        "genres": genres,
+        "year_min": y_min,
+        "year_max": y_max,
+        "target_minutes": target_min,
+        "target_count": target_cnt,
+        "max_per_artist": max_artist,
+    }
+
+    def _gen() -> List[Track]:
+        return generate_mood_playlist(
+            tracks,
+            mood.key,
+            target_minutes=target_min,
+            target_count=target_cnt,
+            max_per_artist=max_artist,
+            genres=genres,
+            year_min=y_min,
+            year_max=y_max,
+        )
+
+    preview_and_save_loop(
+        conn,
+        _gen(),
+        f"Ambiance : {mood.label}",
+        mood.label,
+        "mood",
+        params,
+        mood.default_order,
+        library_dir,
+        _gen,
+    )
+
+
+def flow_similar(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: str) -> None:
+    print()
+    print(bold("=== Mode Radio : similarité acoustique ==="))
+    kind = ask("Partir d'un : (1) Titre précis  (2) Artiste  (3) Playlist enregistrée", "1")
+    seeds: List[Track] = []
+    default_name = "Radio"
+    include_seed = True
+    title = "Radio"
+
+    if kind == "3":
+        pls = list_playlists(conn)
+        if not pls:
+            print(yellow("Aucune playlist enregistrée en base."))
+            return
+        print_saved_playlists(pls)
+        idx = ask_int("Choisissez une playlist source", 1, min_v=1, max_v=len(pls))
+        if idx is None:
+            return
+        pl_meta, pl_tracks = get_playlist(conn, pls[idx - 1].id)
+        if not pl_meta:
+            return
+        seeds = [t for t in pl_tracks if t.analyzed]
+        if not seeds:
+            print(yellow("Aucun titre de cette playlist n'a encore été analysé audio (lancez l'indexation)."))
+            return
+        default_name = f"Similaire à {pl_meta.name}"
+        include_seed = False
+        title = f"Radio similaire à la playlist « {pl_meta.name} »"
+    elif kind == "2":
+        q = ask("Nom de l'artiste (ou partie du nom)")
+        matches = search_artists(tracks, q)
+        if not matches:
+            print(yellow("Aucun artiste trouvé dans les titres analysés."))
+            return
+        for i, (art, trs) in enumerate(matches, 1):
+            print(f"  {i}) {art} ({len(trs)} titres)")
+        idx = ask_int("Choisissez un artiste", 1, min_v=1, max_v=len(matches))
+        if idx is None:
+            return
+        art_name, art_tracks = matches[idx - 1]
+        seeds = art_tracks
+        default_name = f"Radio {art_name}"
+        include_seed = False
+        title = f"Radio similaire à {art_name}"
+    else:
+        q = ask("Titre ou artiste à rechercher")
+        matches = search_tracks(tracks, q)
+        if not matches:
+            print(yellow("Aucun titre trouvé dans les titres analysés."))
+            return
+        for i, t in enumerate(matches, 1):
+            bpm_s = f"{t.bpm:.0f} BPM" if t.bpm > 0 else "-"
+            print(f"  {i}) {t.artist} — {t.title} [{t.genre or '-'}, {bpm_s}, énerg {energy_bar(t.energy)}]")
+        idx = ask_int("Choisissez le titre de référence", 1, min_v=1, max_v=len(matches))
+        if idx is None:
+            return
+        seed = matches[idx - 1]
+        seeds = [seed]
+        default_name = f"Radio {seed.artist} - {seed.title}"
+        include_seed = True
+        title = f"Radio : {seed.artist} — {seed.title}"
+
+    target_min, target_cnt, max_artist = ask_target_and_mix()
+    params = {
+        "seed_paths": [s.path for s in seeds],
+        "include_seeds": include_seed,
+        "target_minutes": target_min,
+        "target_count": target_cnt,
+        "max_per_artist": max_artist,
+    }
+
+    def _gen() -> List[Track]:
+        return generate_similar_playlist(
+            tracks,
+            seeds,
+            target_minutes=target_min,
+            target_count=target_cnt,
+            max_per_artist=max_artist,
+            include_seeds=include_seed,
+        )
+
+    preview_and_save_loop(
+        conn,
+        _gen(),
+        title,
+        default_name,
+        "similar",
+        params,
+        "flow",
+        library_dir,
+        _gen,
+        anchor_first=include_seed,
+    )
+
+
+def flow_custom(conn: sqlite3.Connection, tracks: Sequence[Track], library_dir: str) -> None:
+    print()
+    print(bold("=== Playlist sur-mesure ==="))
+    print(dim("(Appuyez sur Entrée pour ignorer un critère.)"))
+    bpm_min = ask_float("BPM minimum (ex. 90)", None, min_v=40, max_v=220)
+    bpm_max = ask_float("BPM maximum (ex. 130)", None, min_v=40, max_v=220)
+
+    e_choice = ask("Énergie : (1) Calme  (2) Moyenne  (3) Énergique  (Entrée = toutes)", "")
+    e_map = {"1": (0.0, 0.42), "2": (0.35, 0.70), "3": (0.62, 1.0)}
+    e_min, e_max = e_map.get(e_choice, (None, None))
+
+    b_choice = ask("Timbre : (1) Sombre/chaud  (2) Équilibré  (3) Brillant  (Entrée = tous)", "")
+    b_map = {"1": (0.0, 0.35), "2": (0.28, 0.65), "3": (0.55, 1.0)}
+    b_min, b_max = b_map.get(b_choice, (None, None))
+
+    genres_raw = ask("Genre(s) (séparés par virgule)", "")
+    genres = [g.strip() for g in genres_raw.split(",") if g.strip()] or None
+    years_raw = ask("Années (ex. 1980-1989 ou 2000-)", "")
+    y_min, y_max = parse_year_range(years_raw)
+
+    target_min, target_cnt, max_artist = ask_target_and_mix()
+
+    criteria = CustomCriteria(
+        bpm_min=bpm_min,
+        bpm_max=bpm_max,
+        energy_min=e_min,
+        energy_max=e_max,
+        brightness_min=b_min,
+        brightness_max=b_max,
+        genres=genres,
+        year_min=y_min,
+        year_max=y_max,
+    )
+    params = {
+        "bpm_min": bpm_min,
+        "bpm_max": bpm_max,
+        "energy_min": e_min,
+        "energy_max": e_max,
+        "brightness_min": b_min,
+        "brightness_max": b_max,
+        "genres": genres,
+        "year_min": y_min,
+        "year_max": y_max,
+        "target_minutes": target_min,
+        "target_count": target_cnt,
+        "max_per_artist": max_artist,
+    }
+
+    def _gen() -> List[Track]:
+        return generate_custom_playlist(
+            tracks,
+            criteria,
+            target_minutes=target_min,
+            target_count=target_cnt,
+            max_per_artist=max_artist,
+        )
+
+    preview_and_save_loop(
+        conn,
+        _gen(),
+        "Playlist sur-mesure",
+        "Sur-mesure",
+        "custom",
+        params,
+        "flow",
+        library_dir,
+        _gen,
+    )
+
+
+def print_import_reports(reports: Sequence[ImportReport]) -> None:
+    if not reports:
+        print(yellow("Aucun fichier .m3u / .m3u8 trouvé."))
+        return
+    for rep in reports:
+        fname = os.path.basename(rep.source_path)
+        if rep.playlist:
+            print(
+                green(
+                    f"  ✓ « {rep.playlist.name} » ({fname}) : "
+                    f"{rep.matched}/{rep.total_entries} titres importés"
+                )
+            )
+            if rep.unanalyzed > 0:
+                print(
+                    dim(
+                        f"    ({rep.unanalyzed} titres pas encore analysés audio — "
+                        "lancez « Indexer » pour calculer leurs BPM/énergie)"
+                    )
+                )
+        else:
+            print(red(f"  ✗ {fname} : 0/{rep.total_entries} titres reconnus (non enregistrée)"))
+        if rep.missing:
+            print(yellow(f"    {len(rep.missing)} chemin(s) introuvable(s), ex. : {rep.missing[0]}"))
+
+
+def flow_import(conn: sqlite3.Connection, library_dir: str) -> None:
+    print()
+    print(bold("=== Importer des playlists existantes (.m3u / .m3u8) ==="))
+    path_raw = ask("Chemin d'un fichier .m3u/.m3u8 ou d'un dossier de playlists")
+    if not path_raw:
+        return
+    custom_name: Optional[str] = None
+    if os.path.isfile(os.path.expanduser(path_raw)):
+        ans = ask("Nom en base (Entrée = nom du fichier)", "")
+        custom_name = ans or None
+    try:
+        reports = import_m3u_path(conn, path_raw, library_dir=library_dir, name=custom_name)
+    except FileNotFoundError as exc:
+        print(red(f"Erreur : {exc}"))
+        return
+    print()
+    print_import_reports(reports)
+
+
+def flow_manage_playlists(conn: sqlite3.Connection, library_dir: str) -> None:
+    while True:
+        playlists = list_playlists(conn)
+        print_saved_playlists(playlists)
+        if not playlists:
+            return
+        idx = ask_int("Numéro de la playlist à ouvrir (0 = retour)", 0, min_v=0, max_v=len(playlists))
+        if not idx:
+            return
+        pl, pl_tracks = get_playlist(conn, playlists[idx - 1].id)
+        if not pl:
+            continue
+
+        while True:
+            print_playlist_table(pl_tracks, f"Playlist : {pl.name} [{pl.kind}]")
+            if pl.source_path:
+                print(dim(f"  Importée depuis  : {pl.source_path}"))
+            if pl.last_export_path:
+                print(dim(f"  Dernier export   : {pl.last_export_path}"))
+            print()
+            print("Actions :")
+            print("  1) Exporter en .m3u8")
+            print("  2) Générer une nouvelle playlist similaire (mode Radio)")
+            if pl.kind in ("mood", "similar", "custom"):
+                print("  3) Rafraîchir (régénérer avec les mêmes critères)")
+            print("  4) Renommer")
+            print("  5) Supprimer de la base")
+            print("  0) Retour à la liste")
+
+            act = ask("Votre choix", "1")
+            if act == "1":
+                written = prompt_export_m3u8(pl_tracks, pl.name, library_dir, pl.last_export_path)
+                if written:
+                    update_playlist_export(conn, pl.id, written)
+                    pl, pl_tracks = get_playlist(conn, pl.id)
+                    assert pl is not None
+            elif act == "2":
+                analyzed_all = load_tracks(conn, analyzed_only=True)
+                seeds = [t for t in pl_tracks if t.analyzed]
+                if not seeds:
+                    print(yellow("Aucun titre de cette playlist n'est encore analysé audio. Lancez d'abord l'indexation."))
+                    continue
+                target_min, target_cnt, max_artist = ask_target_and_mix()
+                params = {
+                    "seed_paths": [s.path for s in seeds],
+                    "include_seeds": False,
+                    "target_minutes": target_min,
+                    "target_count": target_cnt,
+                    "max_per_artist": max_artist,
+                }
+
+                def _gen() -> List[Track]:
+                    return generate_similar_playlist(
+                        analyzed_all,
+                        seeds,
+                        target_minutes=target_min,
+                        target_count=target_cnt,
+                        max_per_artist=max_artist,
+                        include_seeds=False,
+                    )
+
+                preview_and_save_loop(
+                    conn,
+                    _gen(),
+                    f"Radio similaire à « {pl.name} »",
+                    f"Similaire à {pl.name}",
+                    "similar",
+                    params,
+                    "flow",
+                    library_dir,
+                    _gen,
+                )
+            elif act == "3" and pl.kind in ("mood", "similar", "custom"):
+                analyzed_all = load_tracks(conn, analyzed_only=True)
+                refreshed = regenerate_from_saved(pl, analyzed_all, pl_tracks)
+                if not refreshed:
+                    print(yellow("Impossible de rafraîchir cette playlist (critères ou titres analysés insuffisants)."))
+                    continue
+                print_playlist_table(refreshed, f"Nouveau tirage : {pl.name}")
+                if ask_yes_no(f"Remplacer le contenu de « {pl.name} » en base ?", default=True):
+                    save_playlist(
+                        conn,
+                        name=pl.name,
+                        tracks=refreshed,
+                        kind=pl.kind,
+                        params=pl.params,
+                        order_mode=pl.order_mode,
+                        source_path=pl.source_path,
+                        last_export_path=pl.last_export_path,
+                    )
+                    pl, pl_tracks = get_playlist(conn, pl.id)
+                    assert pl is not None
+                    print(green("Playlist rafraîchie en base."))
+            elif act == "4":
+                new_name = ask("Nouveau nom", pl.name)
+                if new_name and new_name != pl.name:
+                    try:
+                        rename_playlist(conn, pl.id, new_name)
+                        pl, pl_tracks = get_playlist(conn, pl.id)
+                        assert pl is not None
+                        print(green(f"Playlist renommée en « {pl.name} »."))
+                    except sqlite3.IntegrityError:
+                        print(red("Une playlist porte déjà ce nom."))
+            elif act == "5":
+                if ask_yes_no(f"Supprimer « {pl.name} » de la base (les fichiers MP3 ne sont pas touchés) ?", default=False):
+                    delete_playlist(conn, pl.id)
+                    print(green("Playlist supprimée de la base."))
+                    break
+            elif act == "0":
+                break
+
+
+def parse_year_range(raw: str) -> Tuple[Optional[int], Optional[int]]:
+    raw = raw.strip()
+    if not raw:
+        return None, None
+    m = re.match(r"^(\d{4})?\s*-\s*(\d{4})?$", raw)
+    if m:
+        y1 = int(m.group(1)) if m.group(1) else None
+        y2 = int(m.group(2)) if m.group(2) else None
+        return y1, y2
+    if raw.isdigit() and len(raw) == 4:
+        y = int(raw)
+        return y, y
+    return None, None
+
+
+def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, workers: Optional[int]) -> int:
+    print()
+    print(bold(cyan(f"♪ smart-playlist v{__version__} — Playlists intelligentes par analyse audio ♪")))
+
+    st = get_stats(conn)
+    if st["analyzed"] == 0:
+        print(yellow(f"\nAucun titre encore analysé dans le cache ({db_path})."))
+        if os.path.isdir(library_dir) and ask_yes_no(
+            f"Lancer l'indexation de {library_dir} maintenant ?", default=True
+        ):
+            run_index(conn, library_dir, workers=workers)
+
+    while True:
+        st = get_stats(conn)
+        print()
+        print(
+            dim(
+                f"Bibliothèque : {st['analyzed']}/{st['total']} titres analysés "
+                f"({st['artists']} artistes, {st['playlists']} playlists en base) — {library_dir}"
+            )
+        )
+        print(bold("Menu principal :"))
+        print("  1) Créer une playlist par ambiance")
+        print("  2) Mode Radio : titres similaires à un morceau, un artiste ou une playlist")
+        print("  3) Créer une playlist sur-mesure (BPM, énergie, timbre, genre, années)")
+        print("  4) Mes playlists enregistrées (consulter, exporter, rafraîchir)")
+        print("  5) Importer des playlists existantes (.m3u / .m3u8)")
+        print("  6) Indexer / mettre à jour la bibliothèque")
+        print("  7) Statistiques de la bibliothèque")
+        print("  0) Quitter")
+
+        choice = ask("Votre choix", "1")
+        if choice in ("1", "2", "3"):
+            tracks = load_tracks(conn, analyzed_only=True)
+            if not tracks:
+                print(yellow("Aucun titre analysé disponible. Lancez d'abord l'option 6 (Indexer)."))
+                continue
+            if choice == "1":
+                flow_mood(conn, tracks, library_dir)
+            elif choice == "2":
+                flow_similar(conn, tracks, library_dir)
+            elif choice == "3":
+                flow_custom(conn, tracks, library_dir)
+        elif choice == "4":
+            flow_manage_playlists(conn, library_dir)
+        elif choice == "5":
+            flow_import(conn, library_dir)
+        elif choice == "6":
+            run_index(conn, library_dir, workers=workers)
+        elif choice == "7":
+            print_stats(conn, library_dir, db_path)
+        elif choice in ("0", "q", "quit", "exit"):
+            print("À bientôt !")
+            return 0
+        else:
+            print(yellow("Choix invalide."))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="smartpl",
+        description="Créateur de playlists intelligentes par analyse audio locale (SQLite + ffmpeg + M3U8).",
+    )
+    p.add_argument(
+        "--library",
+        default=os.environ.get("SMARTPL_LIBRARY_DIR", DEFAULT_LIBRARY_DIR),
+        help=f"Dossier racine des MP3 (défaut : {DEFAULT_LIBRARY_DIR})",
+    )
+    p.add_argument(
+        "--db",
+        default=os.environ.get("SMARTPL_DB", DEFAULT_DB_PATH),
+        help=f"Chemin de la base SQLite (défaut : {DEFAULT_DB_PATH})",
+    )
+    p.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="Nombre de threads parallèles pour l'analyse audio",
+    )
+
+    sub = p.add_subparsers(dest="cmd")
+
+    p_idx = sub.add_parser("index", help="Indexer/mettre à jour la bibliothèque dans SQLite")
+    p_idx.add_argument("--tags-only", action="store_true", help="Lire uniquement les tags ID3 sans analyse audio")
+    p_idx.add_argument("--limit", type=int, default=None, help="Limiter le nombre de fichiers analysés (utile pour tester)")
+    p_idx.add_argument("--workers", type=int, default=argparse.SUPPRESS, help="Nombre de threads parallèles pour l'analyse audio")
+
+    sub.add_parser("status", help="Afficher les statistiques du cache SQLite")
+    sub.add_parser("playlists", help="Lister les playlists enregistrées en base")
+
+    p_imp = sub.add_parser("import", help="Importer un fichier .m3u/.m3u8 ou un dossier de playlists en base")
+    p_imp.add_argument("path", help="Fichier .m3u/.m3u8 ou dossier contenant des playlists")
+    p_imp.add_argument("--name", default=None, help="Nom personnalisé en base (uniquement pour un fichier seul)")
+
+    p_exp = sub.add_parser("export", help="Exporter une playlist enregistrée en base vers un fichier .m3u8")
+    p_exp.add_argument("name", help="Nom de la playlist en base")
+    p_exp.add_argument("-o", "--output", required=True, help="Fichier .m3u8 de sortie")
+    p_exp.add_argument("--relative", action="store_true", help="Écrire des chemins relatifs")
+
+    p_mood = sub.add_parser("mood", help="Générer directement une playlist d'ambiance")
+    p_mood.add_argument("mood", choices=list(MOODS.keys()), help="Ambiance cible")
+    p_mood.add_argument("-o", "--output", default=None, help="Fichier .m3u8 de sortie")
+    p_mood.add_argument("--save", default=None, help="Enregistrer la playlist en base sous ce nom")
+    p_mood.add_argument("--minutes", type=float, default=60.0, help="Durée cible en minutes (défaut : 60)")
+    p_mood.add_argument("--count", type=int, default=None, help="Nombre de titres (prioritaire sur --minutes)")
+    p_mood.add_argument("--max-artist", type=int, default=2, help="Max titres par artiste (défaut : 2)")
+    p_mood.add_argument("--genre", action="append", default=None, help="Filtrer par genre (répétable)")
+    p_mood.add_argument("--years", default="", help="Plage d'années (ex. 1990-1999)")
+    p_mood.add_argument("--order", choices=["flow", "ramp_up", "ramp_down", "relevance"], default=None)
+    p_mood.add_argument("--relative", action="store_true", help="Écrire des chemins relatifs dans le .m3u8")
+
+    p_sim = sub.add_parser("similar", help="Générer une playlist similaire à un titre ou une playlist en base")
+    p_sim.add_argument("query", help="Titre de référence (ou nom de playlist avec --from-playlist)")
+    p_sim.add_argument("--from-playlist", action="store_true", help="Utiliser une playlist enregistrée comme référence")
+    p_sim.add_argument("-o", "--output", default=None, help="Fichier .m3u8 de sortie")
+    p_sim.add_argument("--save", default=None, help="Enregistrer la playlist en base sous ce nom")
+    p_sim.add_argument("--minutes", type=float, default=60.0)
+    p_sim.add_argument("--count", type=int, default=None)
+    p_sim.add_argument("--max-artist", type=int, default=2)
+    p_sim.add_argument("--relative", action="store_true")
+
+    return p
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    conn = open_db(args.db)
+    try:
+        if args.cmd is None:
+            return interactive_loop(conn, args.library, args.db, args.workers)
+        if args.cmd == "index":
+            run_index(conn, args.library, workers=args.workers, tags_only=args.tags_only, limit=args.limit)
+            return 0
+        if args.cmd == "status":
+            print_stats(conn, args.library, args.db)
+            return 0
+        if args.cmd == "playlists":
+            print_saved_playlists(list_playlists(conn))
+            return 0
+        if args.cmd == "import":
+            try:
+                reports = import_m3u_path(conn, args.path, library_dir=args.library, name=args.name)
+            except FileNotFoundError as exc:
+                print(red(f"Erreur : {exc}"), file=sys.stderr)
+                return 1
+            print_import_reports(reports)
+            return 0 if any(r.playlist for r in reports) else 1
+        if args.cmd == "export":
+            pl, pl_tracks = get_playlist(conn, args.name)
+            if not pl:
+                print(red(f"Playlist introuvable en base : {args.name}"), file=sys.stderr)
+                return 1
+            out = write_m3u8(pl_tracks, args.output, relative_paths=args.relative)
+            update_playlist_export(conn, pl.id, out)
+            print(green(f"Playlist « {pl.name} » ({len(pl_tracks)} titres) exportée : {out}"))
+            return 0
+        if args.cmd == "mood":
+            if not args.output and not args.save:
+                print(red("Précisez au moins -o <fichier.m3u8> ou --save <nom>."), file=sys.stderr)
+                return 2
+            tracks = load_tracks(conn, analyzed_only=True)
+            y_min, y_max = parse_year_range(args.years)
+            pl = generate_mood_playlist(
+                tracks,
+                args.mood,
+                target_minutes=None if args.count else args.minutes,
+                target_count=args.count,
+                max_per_artist=args.max_artist,
+                genres=args.genre,
+                year_min=y_min,
+                year_max=y_max,
+                order_mode=args.order,
+            )
+            if not pl:
+                print(yellow("Aucun titre trouvé pour ces critères."), file=sys.stderr)
+                return 1
+            print_playlist_table(pl, f"Ambiance : {MOODS[args.mood].label}")
+            exported = ""
+            if args.output:
+                exported = write_m3u8(pl, args.output, relative_paths=args.relative)
+                print(green(f"\nFichier M3U8 enregistré : {exported}"))
+            if args.save:
+                save_playlist(
+                    conn,
+                    name=args.save,
+                    tracks=pl,
+                    kind="mood",
+                    params={
+                        "mood": args.mood,
+                        "genres": args.genre,
+                        "year_min": y_min,
+                        "year_max": y_max,
+                        "target_minutes": None if args.count else args.minutes,
+                        "target_count": args.count,
+                        "max_per_artist": args.max_artist,
+                    },
+                    order_mode=args.order or MOODS[args.mood].default_order,
+                    last_export_path=exported,
+                )
+                print(green(f"Playlist enregistrée en base : « {args.save} »"))
+            return 0
+        if args.cmd == "similar":
+            if not args.output and not args.save:
+                print(red("Précisez au moins -o <fichier.m3u8> ou --save <nom>."), file=sys.stderr)
+                return 2
+            tracks = load_tracks(conn, analyzed_only=True)
+            if args.from_playlist:
+                src_pl, src_tracks = get_playlist(conn, args.query)
+                if not src_pl:
+                    print(red(f"Playlist introuvable en base : {args.query}"), file=sys.stderr)
+                    return 1
+                seeds = [t for t in src_tracks if t.analyzed]
+                if not seeds:
+                    print(red("Aucun titre analysé dans cette playlist."), file=sys.stderr)
+                    return 1
+                include_seeds = False
+                title = f"Radio similaire à « {src_pl.name} »"
+            else:
+                matches = search_tracks(tracks, args.query, limit=1)
+                if not matches:
+                    print(red(f"Aucun titre trouvé pour : {args.query}"), file=sys.stderr)
+                    return 1
+                seeds = [matches[0]]
+                include_seeds = True
+                title = f"Radio : {seeds[0].artist} — {seeds[0].title}"
+
+            pl = generate_similar_playlist(
+                tracks,
+                seeds,
+                target_minutes=None if args.count else args.minutes,
+                target_count=args.count,
+                max_per_artist=args.max_artist,
+                include_seeds=include_seeds,
+            )
+            print_playlist_table(pl, title)
+            exported = ""
+            if args.output:
+                exported = write_m3u8(pl, args.output, relative_paths=args.relative)
+                print(green(f"\nFichier M3U8 enregistré : {exported}"))
+            if args.save:
+                save_playlist(
+                    conn,
+                    name=args.save,
+                    tracks=pl,
+                    kind="similar",
+                    params={
+                        "seed_paths": [s.path for s in seeds],
+                        "include_seeds": include_seeds,
+                        "target_minutes": None if args.count else args.minutes,
+                        "target_count": args.count,
+                        "max_per_artist": args.max_artist,
+                    },
+                    order_mode="flow",
+                    last_export_path=exported,
+                )
+                print(green(f"Playlist enregistrée en base : « {args.save} »"))
+            return 0
+        return 0
+    finally:
+        conn.close()
