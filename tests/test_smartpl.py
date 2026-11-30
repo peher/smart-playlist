@@ -289,6 +289,14 @@ def main() -> None:
         res_path = _maybe_migrate_legacy_db(mig_new, legacy_path=mig_old)
         assert res_path == os.path.abspath(mig_new) and os.path.isfile(mig_new) and not os.path.exists(mig_old)
 
+        # Test path prefix rewrite (e.g. /stock/mp3 -> /oeuf/mp3)
+        from smartpl_lib.db import rewrite_path_prefix
+        rw_conn = open_db(mig_new)
+        rw_res = rewrite_path_prefix(rw_conn, lib, "/oeuf/mp3")
+        assert rw_res["tracks"] == 8 and rw_res["playlist_tracks"] >= 3, rw_res
+        assert all(t.path.startswith("/oeuf/mp3/") for t in load_tracks(rw_conn, analyzed_only=False))
+        rw_conn.close()
+
         # Test local web dashboard & REST API (ephemeral port)
         import json, threading, urllib.request
         from smartpl_lib.web import create_server

@@ -21,7 +21,7 @@ from mutagen.mp3 import MP3
 
 from .analyzer import ANALYSIS_VERSION, AudioFeatures, analyze_audio
 
-DEFAULT_LIBRARY_DIR = "/stock/mp3"
+DEFAULT_LIBRARY_DIR = "/oeuf/mp3"
 LEGACY_DB_PATH = os.path.join(
     os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
     "smart-playlist",
@@ -298,6 +298,41 @@ def backup_db(conn: sqlite3.Connection, dest_path: str) -> str:
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     return abs_dest
+
+
+def rewrite_path_prefix(conn: sqlite3.Connection, old_prefix: str, new_prefix: str) -> Dict[str, int]:
+    """Transactionally rewrite a leading path prefix across tracks, playlist_tracks, and params."""
+    old_p = old_prefix.rstrip("/") + "/"
+    new_p = new_prefix.rstrip("/") + "/"
+    if old_p == new_p:
+        return {"tracks": 0, "playlist_tracks": 0, "playlists": 0}
+
+    old_len = len(old_p)
+    conn.execute("PRAGMA foreign_keys=OFF;")
+    try:
+        with conn:
+            t_cnt = conn.execute(
+                "UPDATE tracks SET path = ? || substr(path, ?) WHERE substr(path, 1, ?) = ?",
+                (new_p, old_len + 1, old_len, old_p),
+            ).rowcount
+            pt_cnt = conn.execute(
+                "UPDATE playlist_tracks SET track_path = ? || substr(track_path, ?) WHERE substr(track_path, 1, ?) = ?",
+                (new_p, old_len + 1, old_len, old_p),
+            ).rowcount
+            pl_rows = conn.execute("SELECT id, params_json FROM playlists WHERE params_json LIKE ?", (f"%{old_p}%",)).fetchall()
+            pl_cnt = 0
+            for r in pl_rows:
+                updated_json = r["params_json"].replace(old_p, new_p)
+                if updated_json != r["params_json"]:
+                    conn.execute("UPDATE playlists SET params_json = ? WHERE id = ?", (updated_json, r["id"]))
+                    pl_cnt += 1
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON;")
+
+    fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+    if fk_errors:
+        raise RuntimeError(f"Intégrité référentielle invalide après réécriture : {len(fk_errors)} erreur(s)")
+    return {"tracks": t_cnt, "playlist_tracks": pt_cnt, "playlists": pl_cnt}
 
 
 def _read_mp3_tags(path: str, library_dir: str) -> Tuple[str, str, str, str, Optional[int], float]:

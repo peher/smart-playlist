@@ -428,6 +428,9 @@ def ask_target_and_mix(conn: Optional[sqlite3.Connection] = None) -> Tuple[Optio
 
 
 def default_playlist_dir(library_dir: str) -> str:
+    sibling = os.path.join(os.path.dirname(os.path.abspath(library_dir.rstrip("/"))), "playlists")
+    if os.path.isdir(sibling) and os.access(sibling, os.W_OK):
+        return sibling
     cand = os.path.join(library_dir, "playlists")
     if os.path.isdir(cand) and os.access(cand, os.W_OK):
         return cand

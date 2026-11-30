@@ -906,7 +906,9 @@ def create_server(
                         self._send_json(404, {"error": "Playlist introuvable"})
                         return
                     rel = (qs.get("relative", ["0"])[0] or "0") == "1"
-                    base = os.path.join(library_dir, "playlists") if rel else None
+                    sibling_pl = os.path.join(os.path.dirname(os.path.abspath(library_dir.rstrip("/"))), "playlists")
+                    pl_base = sibling_pl if os.path.isdir(sibling_pl) else os.path.join(library_dir, "playlists")
+                    base = pl_base if rel else None
                     m3u_txt = _render_m3u8_text(tracks, base_dir=base).encode("utf-8")
                     safe_fn = re.sub(r"[^\w\-. ]+", "_", pl.name).strip() or f"playlist_{pid}"
                     self._send_bytes(
