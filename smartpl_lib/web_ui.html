@@ -493,7 +493,15 @@ tr:hover td { background: var(--surface2); }
     <div class="split">
       <div class="card">
         <h2>Mes playlists <span id="plTotalBadge" class="pill">0</span></h2>
-        <input type="text" id="plFilter" placeholder="Filtrer les playlists…" style="width:100%;margin-bottom:10px">
+        <div style="display:flex;gap:6px;margin-bottom:10px">
+          <input type="text" id="plFilter" placeholder="Filtrer les playlists…" style="flex:1;min-width:0">
+          <select id="plSort" title="Ordre de tri des playlists" style="width:auto;max-width:150px">
+            <option value="alpha_asc" selected>Nom (A → Z)</option>
+            <option value="alpha_desc">Nom (Z → A)</option>
+            <option value="recent">Récentes</option>
+            <option value="tracks_desc">Nb titres ↓</option>
+          </select>
+        </div>
         <div id="plList" style="max-height:70vh;overflow:auto"></div>
       </div>
       <div class="card" id="plDetail">
@@ -1301,7 +1309,13 @@ async function loadPlaylists() {
 
 function renderPlaylistList() {
   const q = ($('#plFilter').value || '').toLowerCase();
+  const sortMode = ($('#plSort') && $('#plSort').value) || 'alpha_asc';
   const list = STATE.playlists.filter(p => p.name.toLowerCase().includes(q));
+  const cmpAlpha = (a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' });
+  if (sortMode === 'alpha_asc') list.sort(cmpAlpha);
+  else if (sortMode === 'alpha_desc') list.sort((a, b) => cmpAlpha(b, a));
+  else if (sortMode === 'tracks_desc') list.sort((a, b) => (b.track_count - a.track_count) || cmpAlpha(a, b));
+  else list.sort((a, b) => ((b.updated_at || 0) - (a.updated_at || 0)) || cmpAlpha(a, b));
   $('#plList').innerHTML = list.map(p => {
     const privBadge = p.is_public === false ? '<span title="Playlist privée">🔒 </span>' : '';
     const ownerTxt = (STATE.authRequired && p.owner_name) ? ` • ${esc(p.owner_name)}` : '';
@@ -1314,6 +1328,7 @@ function renderPlaylistList() {
   $$('#plList .pl-item').forEach(el => el.addEventListener('click', () => selectPlaylist(Number(el.dataset.id))));
 }
 $('#plFilter').addEventListener('input', renderPlaylistList);
+$('#plSort').addEventListener('change', renderPlaylistList);
 
 async function selectPlaylist(id) {
   STATE.selectedPlaylistId = id;
