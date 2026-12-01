@@ -68,6 +68,7 @@ from .engine import (
     search_tracks,
     track_acoustic_distance,
 )
+from .subsonic import SubsonicDispatcher
 
 UI_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_ui.html")
 
@@ -762,6 +763,11 @@ def create_server(
     require_auth: Optional[bool] = None,
 ) -> ThreadingHTTPServer:
     """Create a configured ThreadingHTTPServer for smart-playlist."""
+    subsonic = SubsonicDispatcher(
+        db_path=db_path,
+        library_dir=library_dir,
+        extract_cover_fn=_extract_cover_art,
+    )
 
     class SmartPLHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -855,7 +861,12 @@ def create_server(
                 return True
             return pl.owner_id == user.id
 
-        def _stream_audio_file(self, file_path: str) -> None:
+        def _stream_audio_file(
+            self,
+            file_path: str,
+            as_attachment: bool = False,
+            download_name: Optional[str] = None,
+        ) -> None:
             try:
                 file_size = os.path.getsize(file_path)
             except OSError:
@@ -891,6 +902,9 @@ def create_server(
             self.send_header("Content-Type", "audio/mpeg")
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(length))
+            if as_attachment:
+                safe_dl = re.sub(r'["\\\r\n]', "_", download_name or os.path.basename(file_path))
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_dl}"')
             if status == 206:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
             self.end_headers()
@@ -908,6 +922,38 @@ def create_server(
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+        def _handle_subsonic(self, path: str, qs: Dict[str, List[str]], is_post: bool = False) -> None:
+            m = re.match(r"^/rest/([A-Za-z0-9_]+?)(?:\.view)?$", path)
+            if not m:
+                self._send_json(404, {"error": "Endpoint Subsonic invalide"})
+                return
+            action = m.group(1)
+            params: Dict[str, List[str]] = {k: list(v) for k, v in qs.items()}
+            if is_post:
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                if 0 < length <= 2_000_000:
+                    raw = self.rfile.read(length).decode("utf-8", "replace")
+                    ctype = (self.headers.get("Content-Type") or "").lower()
+                    if "application/x-www-form-urlencoded" in ctype or "=" in raw:
+                        form_qs = urllib.parse.parse_qs(raw, keep_blank_values=True)
+                        for k, vals in form_qs.items():
+                            params.setdefault(k, []).extend(vals)
+
+            conn = open_db(db_path)
+            try:
+                res = subsonic.dispatch(
+                    conn,
+                    action=action,
+                    params=params,
+                    stream_file_cb=self._stream_audio_file,
+                    send_bytes_cb=self._send_bytes,
+                )
+                if res is not None:
+                    ctype, body_bytes = res
+                    self._send_bytes(200, ctype, body_bytes)
+            finally:
+                conn.close()
+
         def _read_json_body(self) -> Optional[Dict[str, Any]]:
             length = int(self.headers.get("Content-Length", "0") or 0)
             if length <= 0 or length > 5_000_000:
@@ -923,6 +969,10 @@ def create_server(
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
+
+            if path.startswith("/rest/"):
+                self._handle_subsonic(path, qs, is_post=False)
+                return
 
             if path in ("/", "/index.html"):
                 try:
@@ -1099,6 +1149,11 @@ def create_server(
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+
+            if path.startswith("/rest/"):
+                qs = urllib.parse.parse_qs(parsed.query)
+                self._handle_subsonic(path, qs, is_post=True)
+                return
 
             conn = open_db(db_path)
             try:
@@ -1411,6 +1466,7 @@ def serve_web(
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
     print(f"Interface web smart-playlist démarrée sur : {url}")
+    print(f"API Subsonic / DSub : {url}/rest/ping.view")
     print(f"Base SQLite : {actual_db}")
     print(f"Authentification : {'activée (multi-utilisateurs)' if auth_mode else 'désactivée (aucun utilisateur en base)'}")
     print("Appuyez sur Ctrl+C pour arrêter le serveur.")

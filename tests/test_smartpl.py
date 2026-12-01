@@ -550,6 +550,117 @@ def main() -> None:
 
             # Clean up private playlist
             op_alice.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
+
+            # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)
+            import xml.etree.ElementTree as ET
+
+            sub_salt = "t3st"
+            sub_tok = hashlib.md5(("secret123" + sub_salt).encode("utf-8")).hexdigest()
+            auth_q = f"u=pat&t={sub_tok}&s={sub_salt}&v=1.16.1&c=DSub"
+
+            def sub_json(action: str, extra: str = "") -> dict:
+                url = f"{burl}/rest/{action}.view?{auth_q}&f=json" + (f"&{extra}" if extra else "")
+                return json.loads(urllib.request.urlopen(url).read().decode("utf-8"))["subsonic-response"]
+
+            # XML default response (DSub standard)
+            xml_ping = urllib.request.urlopen(f"{burl}/rest/ping.view?{auth_q}").read()
+            root_xml = ET.fromstring(xml_ping)
+            assert root_xml.attrib["status"] == "ok" and root_xml.attrib["openSubsonic"] == "true"
+
+            # Auth error must still return HTTP 200 with status="failed" and code=40
+            bad_sub = json.loads(
+                urllib.request.urlopen(f"{burl}/rest/ping.view?u=pat&t=0000&s=abc&f=json").read().decode("utf-8")
+            )["subsonic-response"]
+            assert bad_sub["status"] == "failed" and bad_sub["error"]["code"] == 40
+
+            assert sub_json("getLicense")["license"]["valid"] is True
+            assert sub_json("getUser")["user"]["adminRole"] is True
+            assert len(sub_json("getMusicFolders")["musicFolders"]["musicFolder"]) == 1
+            assert sub_json("getScanStatus")["scanStatus"]["count"] == 8
+
+            # Folder browsing (getIndexes -> getMusicDirectory)
+            idxs = sub_json("getIndexes")["indexes"]["index"]
+            all_dir_artists = [a for grp in idxs for a in grp["artist"]]
+            daft_dir = next(a for a in all_dir_artists if a["name"] == "Daft Punk")
+            dir_daft = sub_json("getMusicDirectory", f"id={daft_dir['id']}")["directory"]
+            disc_dir = next(c for c in dir_daft["child"] if c["isDir"] and c["title"] == "Discovery")
+            dir_disc = sub_json("getMusicDirectory", f"id={disc_dir['id']}")["directory"]
+            gm_sub_song = next(c for c in dir_disc["child"] if not c["isDir"] and c["title"] == "Groove Machine")
+            gm_id = gm_sub_song["id"]
+
+            # ID3 browsing (getArtists -> getArtist -> getAlbum -> getSong -> getGenres)
+            id3_idxs = sub_json("getArtists")["artists"]["index"]
+            id3_artists = [a for grp in id3_idxs for a in grp["artist"]]
+            nd_ar = next(a for a in id3_artists if a["name"] == "Noir Désir")
+            nd_det = sub_json("getArtist", f"id={nd_ar['id']}")["artist"]
+            assert nd_det["albumCount"] == 1
+            tostaky_id = nd_det["album"][0]["id"]
+            tostaky_alb = sub_json("getAlbum", f"id={tostaky_id}")["album"]
+            assert len(tostaky_alb["song"]) == 2
+            assert sub_json("getSong", f"id={gm_id}")["song"]["title"] == "Groove Machine"
+
+            genres_sub = sub_json("getGenres")["genres"]["genre"]
+            assert any(g["value"] == "Electronic" and g["songCount"] == 2 for g in genres_sub), genres_sub
+            by_gen = sub_json("getSongsByGenre", "genre=Electronic")["songsByGenre"]["song"]
+            assert len(by_gen) == 2
+
+            # Search3 (accent-insensitive) & form-POST
+            s3 = sub_json("search3", "query=noir+desir")["searchResult3"]
+            assert len(s3["artist"]) == 1 and len(s3["album"]) == 1 and len(s3["song"]) == 2
+            req_post_s3 = urllib.request.Request(
+                f"{burl}/rest/search3.view",
+                data=f"{auth_q}&f=json&query=groove".encode("utf-8"),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                method="POST",
+            )
+            s3_post = json.loads(urllib.request.urlopen(req_post_s3).read().decode("utf-8"))["subsonic-response"]["searchResult3"]
+            assert len(s3_post["song"]) == 1 and s3_post["song"][0]["title"] == "Groove Machine"
+
+            # SmartPL Acoustic Radio in Subsonic API (getSimilarSongs2 & getArtistInfo2)
+            sim2 = sub_json("getSimilarSongs2", f"id={gm_id}&count=5")["similarSongs2"]["song"]
+            assert len(sim2) >= 3 and "Bass Pulse" in [s["title"] for s in sim2[:2]], sim2
+            ar_info2 = sub_json("getArtistInfo2", f"id={nd_ar['id']}&count=3")["artistInfo2"]
+            assert len(ar_info2["similarArtist"]) >= 2
+
+            # Streaming (HTTP 206 Range), download, and cover art via Subsonic API
+            req_sub_rng = urllib.request.Request(
+                f"{burl}/rest/stream.view?{auth_q}&id={gm_id}",
+                headers={"Range": "bytes=0-511"},
+            )
+            with urllib.request.urlopen(req_sub_rng) as r_sr:
+                assert r_sr.status == 206 and len(r_sr.read()) == 512
+            with urllib.request.urlopen(f"{burl}/rest/download.view?{auth_q}&id={gm_id}") as r_dl:
+                assert r_dl.status == 200 and "attachment" in (r_dl.headers.get("Content-Disposition") or "")
+                assert len(r_dl.read()) == os.path.getsize(gm_path)
+            with urllib.request.urlopen(f"{burl}/rest/getCoverArt.view?{auth_q}&id={gm_id}&size=300") as r_scov:
+                assert r_scov.status == 200 and r_scov.headers["Content-Type"].startswith("image/")
+                assert len(r_scov.read()) > 100
+
+            # NowPlaying + Scrobble + Star/Unstar + AlbumList2
+            np_entries = sub_json("getNowPlaying")["nowPlaying"]["entry"]
+            assert any(e["id"] == gm_id and e["username"] == "pat" for e in np_entries)
+            assert sub_json("scrobble", f"id={gm_id}")["status"] == "ok"
+            rec_albs = sub_json("getAlbumList2", "type=recent&size=5")["albumList2"]["album"]
+            assert rec_albs and rec_albs[0]["name"] == "Discovery"
+
+            assert sub_json("star", f"id={gm_id}&albumId={tostaky_id}&artistId={nd_ar['id']}")["status"] == "ok"
+            st2 = sub_json("getStarred2")["starred2"]
+            assert any(s["id"] == gm_id for s in st2["song"])
+            assert any(a["id"] == tostaky_id for a in st2["album"])
+            assert any(a["id"] == nd_ar["id"] for a in st2["artist"])
+            assert sub_json("unstar", f"id={gm_id}")["status"] == "ok"
+
+            # Subsonic Playlists CRUD (create, get, update add/remove, delete)
+            c_pl = sub_json("createPlaylist", f"name=DSub+Test&songId={gm_id}")["playlist"]
+            dsub_pl_id = c_pl["id"]
+            assert c_pl["songCount"] == 1
+            nd_song_id = tostaky_alb["song"][0]["id"]
+            assert sub_json("updatePlaylist", f"playlistId={dsub_pl_id}&songIdToAdd={nd_song_id}&public=false")["status"] == "ok"
+            g_pl = sub_json("getPlaylist", f"id={dsub_pl_id}")["playlist"]
+            assert g_pl["songCount"] == 2 and g_pl["public"] is False
+            assert sub_json("updatePlaylist", f"playlistId={dsub_pl_id}&songIndexToRemove=0")["status"] == "ok"
+            assert sub_json("getPlaylist", f"id={dsub_pl_id}")["playlist"]["songCount"] == 1
+            assert sub_json("deletePlaylist", f"id={dsub_pl_id}")["status"] == "ok"
         finally:
             srv_auth.shutdown()
             srv_auth.server_close()
