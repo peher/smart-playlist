@@ -94,6 +94,9 @@ class SavedPlaylist:
     analyzed_count: int = 0
     avg_bpm: float = 0.0
     avg_energy: float = 0.0
+    owner_id: Optional[int] = None
+    owner_name: str = ""
+    is_public: bool = True
 
 
 SCHEMA_SQL = """
@@ -139,6 +142,28 @@ CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist);
 CREATE INDEX IF NOT EXISTS idx_tracks_genre ON tracks(genre);
 CREATE INDEX IF NOT EXISTS idx_tracks_analyzed ON tracks(analyzed);
 
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name  TEXT NOT NULL DEFAULT '',
+    role          TEXT NOT NULL DEFAULT 'user',
+    password_hash TEXT NOT NULL,
+    subsonic_enc  TEXT NOT NULL DEFAULT '',
+    is_active     INTEGER NOT NULL DEFAULT 1,
+    created_at    REAL NOT NULL,
+    last_login_at REAL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    user_agent TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
 CREATE TABLE IF NOT EXISTS playlists (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     name             TEXT NOT NULL UNIQUE,
@@ -147,6 +172,8 @@ CREATE TABLE IF NOT EXISTS playlists (
     order_mode       TEXT NOT NULL DEFAULT 'flow',
     source_path      TEXT NOT NULL DEFAULT '',
     last_export_path TEXT NOT NULL DEFAULT '',
+    owner_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    is_public        INTEGER NOT NULL DEFAULT 1,
     created_at       REAL NOT NULL,
     updated_at       REAL NOT NULL
 );
@@ -160,6 +187,27 @@ CREATE TABLE IF NOT EXISTS playlist_tracks (
     FOREIGN KEY (track_path)  REFERENCES tracks(path)  ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_playlist_tracks_path ON playlist_tracks(track_path);
+
+CREATE TABLE IF NOT EXISTS user_stars (
+    user_id    INTEGER NOT NULL,
+    item_type  TEXT NOT NULL,
+    item_key   TEXT NOT NULL,
+    starred_at REAL NOT NULL,
+    PRIMARY KEY (user_id, item_type, item_key),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_user_stars_user ON user_stars(user_id, item_type);
+
+CREATE TABLE IF NOT EXISTS play_history (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER,
+    track_path TEXT NOT NULL,
+    played_at  REAL NOT NULL,
+    FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE,
+    FOREIGN KEY (track_path) REFERENCES tracks(path) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_play_history_user_time ON play_history(user_id, played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_play_history_track ON play_history(track_path);
 """
 
 
@@ -210,12 +258,23 @@ _V2_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
 )
 
 
+_PLAYLIST_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
+    ("owner_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"),
+    ("is_public", "INTEGER NOT NULL DEFAULT 1"),
+)
+
+
 def _migrate_schema(conn: sqlite3.Connection) -> None:
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(tracks)").fetchall()}
     added = False
     for col_name, col_def in _V2_MIGRATION_COLUMNS:
         if col_name not in cols:
             conn.execute(f"ALTER TABLE tracks ADD COLUMN {col_name} {col_def}")
+            added = True
+    pl_cols = {r["name"] for r in conn.execute("PRAGMA table_info(playlists)").fetchall()}
+    for col_name, col_def in _PLAYLIST_MIGRATION_COLUMNS:
+        if col_name not in pl_cols:
+            conn.execute(f"ALTER TABLE playlists ADD COLUMN {col_name} {col_def}")
             added = True
     if added:
         conn.commit()
@@ -319,6 +378,14 @@ def rewrite_path_prefix(conn: sqlite3.Connection, old_prefix: str, new_prefix: s
                 "UPDATE playlist_tracks SET track_path = ? || substr(track_path, ?) WHERE substr(track_path, 1, ?) = ?",
                 (new_p, old_len + 1, old_len, old_p),
             ).rowcount
+            conn.execute(
+                "UPDATE play_history SET track_path = ? || substr(track_path, ?) WHERE substr(track_path, 1, ?) = ?",
+                (new_p, old_len + 1, old_len, old_p),
+            )
+            conn.execute(
+                "UPDATE user_stars SET item_key = ? || substr(item_key, ?) WHERE item_type = 'track' AND substr(item_key, 1, ?) = ?",
+                (new_p, old_len + 1, old_len, old_p),
+            )
             pl_rows = conn.execute("SELECT id, params_json FROM playlists WHERE params_json LIKE ?", (f"%{old_p}%",)).fetchall()
             pl_cnt = 0
             for r in pl_rows:
@@ -591,6 +658,7 @@ def _row_to_playlist(row: sqlite3.Row) -> SavedPlaylist:
         params = json.loads(row["params_json"] or "{}")
     except Exception:
         params = {}
+    keys = row.keys()
     return SavedPlaylist(
         id=row["id"],
         name=row["name"],
@@ -601,12 +669,15 @@ def _row_to_playlist(row: sqlite3.Row) -> SavedPlaylist:
         last_export_path=row["last_export_path"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
-        track_count=row["track_count"] if "track_count" in row.keys() else 0,
-        total_duration=row["total_duration"] if "total_duration" in row.keys() else 0.0,
-        total_size=row["total_size"] if "total_size" in row.keys() else 0,
-        analyzed_count=(row["analyzed_count"] or 0) if "analyzed_count" in row.keys() else 0,
-        avg_bpm=round(row["avg_bpm"], 1) if ("avg_bpm" in row.keys() and row["avg_bpm"]) else 0.0,
-        avg_energy=round(row["avg_energy"], 2) if ("avg_energy" in row.keys() and row["avg_energy"] is not None) else 0.0,
+        track_count=row["track_count"] if "track_count" in keys else 0,
+        total_duration=row["total_duration"] if "total_duration" in keys else 0.0,
+        total_size=row["total_size"] if "total_size" in keys else 0,
+        analyzed_count=(row["analyzed_count"] or 0) if "analyzed_count" in keys else 0,
+        avg_bpm=round(row["avg_bpm"], 1) if ("avg_bpm" in keys and row["avg_bpm"]) else 0.0,
+        avg_energy=round(row["avg_energy"], 2) if ("avg_energy" in keys and row["avg_energy"] is not None) else 0.0,
+        owner_id=row["owner_id"] if "owner_id" in keys else None,
+        owner_name=(row["owner_name"] or "") if "owner_name" in keys else "",
+        is_public=bool(row["is_public"]) if ("is_public" in keys and row["is_public"] is not None) else True,
     )
 
 
@@ -619,6 +690,8 @@ def save_playlist(
     order_mode: str = "flow",
     source_path: str = "",
     last_export_path: str = "",
+    owner_id: Optional[int] = None,
+    is_public: Optional[bool] = None,
 ) -> SavedPlaylist:
     """Create or update a named playlist and its ordered track list in SQLite."""
     clean_name = name.strip()
@@ -628,28 +701,32 @@ def save_playlist(
     now = time.time()
     params_json = json.dumps(params or {}, ensure_ascii=False, sort_keys=True)
 
-    existing = conn.execute("SELECT id, created_at FROM playlists WHERE name = ?", (clean_name,)).fetchone()
+    existing = conn.execute("SELECT id, created_at, owner_id, is_public FROM playlists WHERE name = ?", (clean_name,)).fetchone()
     if existing:
         pl_id = existing["id"]
+        new_owner = existing["owner_id"] if existing["owner_id"] is not None else owner_id
+        new_public = int(bool(is_public)) if is_public is not None else (1 if existing["is_public"] is None else int(existing["is_public"]))
         conn.execute(
             """
             UPDATE playlists
             SET kind=?, params_json=?, order_mode=?,
                 source_path=CASE WHEN ? != '' THEN ? ELSE source_path END,
                 last_export_path=CASE WHEN ? != '' THEN ? ELSE last_export_path END,
+                owner_id=?, is_public=?,
                 updated_at=?
             WHERE id=?
             """,
-            (kind, params_json, order_mode, source_path, source_path, last_export_path, last_export_path, now, pl_id),
+            (kind, params_json, order_mode, source_path, source_path, last_export_path, last_export_path, new_owner, new_public, now, pl_id),
         )
         conn.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?", (pl_id,))
     else:
+        pub_val = 1 if is_public is None else int(bool(is_public))
         cur = conn.execute(
             """
-            INSERT INTO playlists (name, kind, params_json, order_mode, source_path, last_export_path, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO playlists (name, kind, params_json, order_mode, source_path, last_export_path, owner_id, is_public, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (clean_name, kind, params_json, order_mode, source_path, last_export_path, now, now),
+            (clean_name, kind, params_json, order_mode, source_path, last_export_path, owner_id, pub_val, now, now),
         )
         pl_id = cur.lastrowid
 
@@ -665,6 +742,7 @@ def save_playlist(
 
 _PLAYLIST_SELECT_SQL = """
     SELECT p.*,
+           COALESCE(u.username, '') AS owner_name,
            COUNT(pt.track_path) AS track_count,
            COALESCE(SUM(t.duration), 0.0) AS total_duration,
            COALESCE(SUM(t.size), 0) AS total_size,
@@ -672,16 +750,140 @@ _PLAYLIST_SELECT_SQL = """
            AVG(CASE WHEN t.analyzed = 1 AND t.bpm > 0 THEN t.bpm END) AS avg_bpm,
            AVG(CASE WHEN t.analyzed = 1 THEN t.energy END) AS avg_energy
     FROM playlists p
+    LEFT JOIN users u ON u.id = p.owner_id
     LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
     LEFT JOIN tracks t ON t.path = pt.track_path
 """
 
 
-def list_playlists(conn: sqlite3.Connection) -> List[SavedPlaylist]:
-    rows = conn.execute(
-        _PLAYLIST_SELECT_SQL + " GROUP BY p.id ORDER BY p.updated_at DESC, p.name ASC"
-    ).fetchall()
+def list_playlists(
+    conn: sqlite3.Connection,
+    user_id: Optional[int] = None,
+    is_admin: bool = False,
+) -> List[SavedPlaylist]:
+    if user_id is None or is_admin:
+        rows = conn.execute(
+            _PLAYLIST_SELECT_SQL + " GROUP BY p.id ORDER BY p.updated_at DESC, p.name ASC"
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            _PLAYLIST_SELECT_SQL + " WHERE p.is_public = 1 OR p.owner_id = ? GROUP BY p.id ORDER BY p.updated_at DESC, p.name ASC",
+            (int(user_id),),
+        ).fetchall()
     return [_row_to_playlist(r) for r in rows]
+
+
+def update_playlist_visibility(conn: sqlite3.Connection, playlist_id: int, is_public: bool) -> None:
+    conn.execute(
+        "UPDATE playlists SET is_public = ?, updated_at = ? WHERE id = ?",
+        (1 if is_public else 0, time.time(), playlist_id),
+    )
+    conn.commit()
+
+
+def star_item(conn: sqlite3.Connection, user_id: int, item_type: str, item_key: str) -> None:
+    if item_type not in ("track", "album", "artist"):
+        raise ValueError(f"Type de favori invalide : {item_type}")
+    conn.execute(
+        "INSERT OR REPLACE INTO user_stars (user_id, item_type, item_key, starred_at) VALUES (?, ?, ?, ?)",
+        (int(user_id), item_type, item_key, time.time()),
+    )
+    conn.commit()
+
+
+def unstar_item(conn: sqlite3.Connection, user_id: int, item_type: str, item_key: str) -> None:
+    conn.execute(
+        "DELETE FROM user_stars WHERE user_id = ? AND item_type = ? AND item_key = ?",
+        (int(user_id), item_type, item_key),
+    )
+    conn.commit()
+
+
+def get_starred_keys(conn: sqlite3.Connection, user_id: int, item_type: str = "track") -> set[str]:
+    rows = conn.execute(
+        "SELECT item_key FROM user_stars WHERE user_id = ? AND item_type = ?",
+        (int(user_id), item_type),
+    ).fetchall()
+    return {r["item_key"] for r in rows}
+
+
+def get_starred_items(
+    conn: sqlite3.Connection,
+    user_id: int,
+    item_type: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    if item_type:
+        rows = conn.execute(
+            "SELECT item_type, item_key, starred_at FROM user_stars WHERE user_id = ? AND item_type = ? ORDER BY starred_at DESC",
+            (int(user_id), item_type),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT item_type, item_key, starred_at FROM user_stars WHERE user_id = ? ORDER BY starred_at DESC",
+            (int(user_id),),
+        ).fetchall()
+    return [{"item_type": r["item_type"], "item_key": r["item_key"], "starred_at": r["starred_at"]} for r in rows]
+
+
+def record_play(
+    conn: sqlite3.Connection,
+    track_path: str,
+    user_id: Optional[int] = None,
+    played_at: Optional[float] = None,
+) -> None:
+    ts = float(played_at) if played_at is not None else time.time()
+    conn.execute(
+        "INSERT INTO play_history (user_id, track_path, played_at) VALUES (?, ?, ?)",
+        (int(user_id) if user_id is not None else None, track_path, ts),
+    )
+    conn.commit()
+
+
+def get_recent_plays(
+    conn: sqlite3.Connection,
+    user_id: Optional[int] = None,
+    limit: int = 50,
+) -> List[Tuple[Track, float]]:
+    if user_id is not None:
+        rows = conn.execute(
+            """
+            SELECT t.*, ph.played_at
+            FROM play_history ph
+            JOIN tracks t ON t.path = ph.track_path
+            WHERE ph.user_id = ?
+            ORDER BY ph.played_at DESC
+            LIMIT ?
+            """,
+            (int(user_id), int(limit)),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT t.*, ph.played_at
+            FROM play_history ph
+            JOIN tracks t ON t.path = ph.track_path
+            ORDER BY ph.played_at DESC
+            LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+    return [(_row_to_track(r), float(r["played_at"])) for r in rows]
+
+
+def get_track_play_counts(
+    conn: sqlite3.Connection,
+    user_id: Optional[int] = None,
+) -> Dict[str, int]:
+    if user_id is not None:
+        rows = conn.execute(
+            "SELECT track_path, COUNT(*) AS cnt FROM play_history WHERE user_id = ? GROUP BY track_path",
+            (int(user_id),),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT track_path, COUNT(*) AS cnt FROM play_history GROUP BY track_path"
+        ).fetchall()
+    return {r["track_path"]: int(r["cnt"]) for r in rows}
 
 
 def get_playlist(conn: sqlite3.Connection, name_or_id: str | int) -> Tuple[Optional[SavedPlaylist], List[Track]]:

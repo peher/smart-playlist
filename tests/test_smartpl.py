@@ -396,9 +396,171 @@ def main() -> None:
             req_del = urllib.request.Request(f"{base_url}/api/playlists/{saved_web['id']}", method="DELETE")
             del_res = json.loads(urllib.request.urlopen(req_del).read().decode("utf-8"))
             assert del_res["deleted"] == saved_web["id"]
+
+            # Solo mode auth check: no users yet => auth_required is False
+            me_solo = json.loads(urllib.request.urlopen(f"{base_url}/api/auth/me").read().decode("utf-8"))
+            assert me_solo["auth_required"] is False and me_solo["authenticated"] is True
         finally:
             srv.shutdown()
             srv.server_close()
+
+        # 8. Multi-user accounts, Subsonic/DSub auth, Web sessions, playlist ACLs, stars & play history
+        import hashlib, http.cookiejar
+        from smartpl_lib.auth import authenticate_subsonic, _secret_key_path
+
+        subprocess.run(base_cmd + ["user", "add", "pat", "--admin", "--name", "Patrick", "--password", "secret123"], capture_output=True, text=True, check=True)
+        subprocess.run(base_cmd + ["user", "add", "alice", "--password", "alicepass"], capture_output=True, text=True, check=True)
+        subprocess.run(base_cmd + ["user", "add", "bob", "--password", "bobpass"], capture_output=True, text=True, check=True)
+        p_ulist = subprocess.run(base_cmd + ["user", "list"], capture_output=True, text=True, check=True)
+        assert "pat" in p_ulist.stdout and "alice" in p_ulist.stdout and "admin" in p_ulist.stdout
+
+        # Verify .secret_key file permissions (0600)
+        sk_path = _secret_key_path(db_path)
+        assert os.path.isfile(sk_path) and (os.stat(sk_path).st_mode & 0o777) == 0o600
+
+        # Verify Subsonic/DSub auth (MD5 token+salt, enc:hex, plaintext, error codes)
+        salt = "dsub99"
+        tok_ok = hashlib.md5(("secret123" + salt).encode("utf-8")).hexdigest()
+        u_sub, code_sub, _ = authenticate_subsonic(conn, db_path, {"u": ["pat"], "t": [tok_ok], "s": [salt]})
+        assert u_sub is not None and u_sub.username == "pat" and code_sub == 0
+        u_bad, code_bad, _ = authenticate_subsonic(conn, db_path, {"u": ["pat"], "t": ["deadbeef"], "s": [salt]})
+        assert u_bad is None and code_bad == 40
+        u_enc, code_enc, _ = authenticate_subsonic(conn, db_path, {"u": ["alice"], "p": ["enc:" + "alicepass".encode("utf-8").hex()]})
+        assert u_enc is not None and u_enc.username == "alice" and code_enc == 0
+        u_miss, code_miss, _ = authenticate_subsonic(conn, db_path, {"u": ["pat"]})
+        assert u_miss is None and code_miss == 10
+
+        # Test password update updates Subsonic secret too
+        subprocess.run(base_cmd + ["user", "passwd", "alice", "--password", "newalice42"], capture_output=True, text=True, check=True)
+        tok_alice_new = hashlib.md5(("newalice42" + "xyz").encode("utf-8")).hexdigest()
+        u_an, code_an, _ = authenticate_subsonic(conn, db_path, {"u": ["alice"], "t": [tok_alice_new], "s": ["xyz"]})
+        assert u_an is not None and code_an == 0
+
+        # Multi-user Web server checks (auto-enables auth when users exist)
+        srv_auth = create_server(db_path=db_path, library_dir=lib, host="127.0.0.1", port=0)
+        port_a = srv_auth.server_address[1]
+        t_srv_a = threading.Thread(target=srv_auth.serve_forever, daemon=True)
+        t_srv_a.start()
+        try:
+            burl = f"http://127.0.0.1:{port_a}"
+            me_anon = json.loads(urllib.request.urlopen(f"{burl}/api/auth/me").read().decode("utf-8"))
+            assert me_anon["auth_required"] is True and me_anon["authenticated"] is False
+
+            # Unauthenticated access to /api/overview must return 401
+            try:
+                urllib.request.urlopen(f"{burl}/api/overview")
+                assert False, "Expected 401 for unauthenticated /api/overview"
+            except urllib.error.HTTPError as he:
+                assert he.code == 401
+
+            def make_client(username: str, password: str):
+                cj = http.cookiejar.CookieJar()
+                opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+                req = urllib.request.Request(
+                    f"{burl}/api/auth/login",
+                    data=json.dumps({"username": username, "password": password}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with opener.open(req) as resp:
+                    assert resp.status == 200
+                    body_u = json.loads(resp.read().decode("utf-8"))
+                    assert body_u["user"]["username"] == username
+                return opener
+
+            op_pat = make_client("pat", "secret123")
+            op_alice = make_client("alice", "newalice42")
+            op_bob = make_client("bob", "bobpass")
+
+            # Admin can list users, regular user gets 403
+            u_list_web = json.loads(op_pat.open(f"{burl}/api/users").read().decode("utf-8"))
+            assert len(u_list_web["users"]) == 3
+            try:
+                op_alice.open(f"{burl}/api/users")
+                assert False, "Regular user should get 403 on /api/users"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+
+            # Alice creates a private playlist -> Alice & Pat see it, Bob gets 403 and does not list it
+            req_priv = urllib.request.Request(
+                f"{burl}/api/playlists/save",
+                data=json.dumps({
+                    "name": "Alice Privée",
+                    "is_public": False,
+                    "track_paths": [by_title["Groove Machine"].path],
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            priv_pl = json.loads(op_alice.open(req_priv).read().decode("utf-8"))
+            assert priv_pl["is_public"] is False and priv_pl["owner_name"] == "alice"
+
+            alice_pls = json.loads(op_alice.open(f"{burl}/api/playlists").read().decode("utf-8"))["playlists"]
+            bob_pls = json.loads(op_bob.open(f"{burl}/api/playlists").read().decode("utf-8"))["playlists"]
+            pat_pls = json.loads(op_pat.open(f"{burl}/api/playlists").read().decode("utf-8"))["playlists"]
+            assert any(p["id"] == priv_pl["id"] for p in alice_pls)
+            assert any(p["id"] == priv_pl["id"] for p in pat_pls)
+            assert not any(p["id"] == priv_pl["id"] for p in bob_pls)
+
+            try:
+                op_bob.open(f"{burl}/api/playlists/{priv_pl['id']}")
+                assert False, "Bob should get 403 on Alice private playlist"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+
+            # Bob cannot delete Alice's playlist (403)
+            try:
+                op_bob.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
+                assert False, "Bob should get 403 deleting Alice playlist"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+
+            # Stars & play history isolated per user
+            gm_path = by_title["Groove Machine"].path
+            op_alice.open(urllib.request.Request(
+                f"{burl}/api/star",
+                data=json.dumps({"item_type": "track", "item_key": gm_path}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ))
+            st_alice = json.loads(op_alice.open(f"{burl}/api/starred").read().decode("utf-8"))
+            st_bob = json.loads(op_bob.open(f"{burl}/api/starred").read().decode("utf-8"))
+            assert gm_path in st_alice["track_paths"] and gm_path not in st_bob["track_paths"]
+
+            tr_alice = json.loads(op_alice.open(f"{burl}/api/tracks?q=Groove").read().decode("utf-8"))
+            assert tr_alice["tracks"][0]["starred"] is True
+
+            op_alice.open(urllib.request.Request(
+                f"{burl}/api/play",
+                data=json.dumps({"path": gm_path}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ))
+            rec_alice = json.loads(op_alice.open(f"{burl}/api/recent").read().decode("utf-8"))
+            rec_bob = json.loads(op_bob.open(f"{burl}/api/recent").read().decode("utf-8"))
+            assert len(rec_alice["tracks"]) == 1 and len(rec_bob["tracks"]) == 0
+
+            # Logout invalidates session
+            op_bob.open(urllib.request.Request(f"{burl}/api/auth/logout", method="POST"))
+            try:
+                op_bob.open(f"{burl}/api/overview")
+                assert False, "Logged out session should return 401"
+            except urllib.error.HTTPError as he:
+                assert he.code == 401
+
+            # Clean up private playlist
+            op_alice.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
+        finally:
+            srv_auth.shutdown()
+            srv_auth.server_close()
+
+        # Disable/delete user CLI check
+        subprocess.run(base_cmd + ["user", "disable", "bob"], capture_output=True, text=True, check=True)
+        u_dis, code_dis, _ = authenticate_subsonic(conn, db_path, {"u": ["bob"], "p": ["bobpass"]})
+        assert u_dis is None and code_dis == 40
+        subprocess.run(base_cmd + ["user", "delete", "bob"], capture_output=True, text=True, check=True)
+        subprocess.run(base_cmd + ["user", "delete", "alice"], capture_output=True, text=True, check=True)
+        subprocess.run(base_cmd + ["user", "delete", "pat"], capture_output=True, text=True, check=True)
 
         # Interactive smoke test (status + quit)
         p_int = subprocess.run(base_cmd, input="7\n0\n", capture_output=True, text=True, check=True)

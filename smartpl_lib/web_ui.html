@@ -202,9 +202,50 @@ tr:hover td { background: var(--surface2); }
 }
 .toast.err { background: var(--red); }
 .scroll-x { overflow-x: auto; }
+.login-overlay {
+  position: fixed; inset: 0; z-index: 400;
+  background: var(--bg);
+  display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.login-overlay.open { display: flex; }
+.login-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  width: 100%; max-width: 390px; padding: 28px; box-shadow: var(--shadow);
+}
+.login-card h1 { margin: 0 0 6px 0; font-size: 1.35rem; display: flex; align-items: center; gap: 8px; }
+.login-card p.sub { margin: 0 0 18px 0; color: var(--muted); font-size: 0.88rem; }
+.login-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 13px; }
+.login-field label { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+.login-field input {
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+  padding: 9px 12px; border-radius: 8px; font-size: 0.94rem;
+}
+.login-field input:focus { outline: none; border-color: var(--accent); }
+.login-err { color: var(--red); font-size: 0.85rem; min-height: 1.2em; margin-bottom: 10px; }
+.user-area { display: none; align-items: center; gap: 6px; flex-wrap: wrap; }
+.user-area.open { display: flex; }
 </style>
 </head>
 <body>
+<div class="login-overlay" id="loginOverlay">
+  <div class="login-card">
+    <h1><span style="color:var(--accent)">♪</span> smart-playlist</h1>
+    <p class="sub">Connectez-vous pour accéder à votre bibliothèque musicale.</p>
+    <form id="loginForm">
+      <div class="login-field">
+        <label for="loginUser">Nom d'utilisateur</label>
+        <input id="loginUser" type="text" autocomplete="username" required>
+      </div>
+      <div class="login-field">
+        <label for="loginPass">Mot de passe</label>
+        <input id="loginPass" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="login-err" id="loginErr"></div>
+      <button type="submit" class="btn primary" style="width:100%;padding:10px">Se connecter</button>
+    </form>
+  </div>
+</div>
+
 <header>
   <div class="brand"><span class="logo">♪</span> smart-playlist</div>
   <nav>
@@ -215,6 +256,12 @@ tr:hover td { background: var(--surface2); }
   </nav>
   <div class="header-right">
     <span class="pill" id="statusPill">Chargement…</span>
+    <div class="user-area" id="userArea">
+      <span class="pill" id="userPill"></span>
+      <button class="btn sm" id="usersAdminBtn" style="display:none" title="Gérer les comptes utilisateurs">Utilisateurs</button>
+      <button class="btn sm" id="myPwBtn" title="Changer mon mot de passe">Clé</button>
+      <button class="btn sm" id="logoutBtn" title="Se déconnecter">Déconnexion</button>
+    </div>
     <button class="btn sm" id="refreshBtn" title="Actualiser depuis SQLite">↻ Actualiser</button>
     <button class="btn sm" id="themeBtn" title="Basculer clair/sombre">☀️</button>
   </div>
@@ -494,6 +541,12 @@ tr:hover td { background: var(--surface2); }
 <div class="modal-bg" id="queueModalBg">
   <div class="modal" id="queueModal"></div>
 </div>
+<div class="modal-bg" id="usersModalBg">
+  <div class="modal" id="usersModal"></div>
+</div>
+<div class="modal-bg" id="pwModalBg">
+  <div class="modal" id="pwModal" style="max-width:420px"></div>
+</div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -522,11 +575,17 @@ function toast(msg, err = false) {
 async function api(url, opts) {
   const res = await fetch(url, opts);
   const data = await res.json();
+  if (res.status === 401 && url !== '/api/auth/login') {
+    showLoginOverlay();
+    throw new Error(data.error || 'Authentification requise.');
+  }
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
 }
 
 const STATE = {
+  authRequired: false,
+  user: null,
   overview: null,
   scatterPoints: [],
   playlists: [],
@@ -658,6 +717,11 @@ function startCurrentTrack() {
   img.src = `/api/cover?path=${encodeURIComponent(t.path)}`;
 
   audioEl.src = `/api/audio?path=${encodeURIComponent(t.path)}`;
+  fetch('/api/play', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ path: t.path }),
+  }).catch(() => {});
   audioEl.play().catch(() => {});
   highlightPlayingRows();
 }
@@ -1361,10 +1425,195 @@ function renderGeneratedResult(res) {
   });
 }
 
-async function initAll() {
+function showLoginOverlay() {
+  $('#loginErr').textContent = '';
+  $('#loginOverlay').classList.add('open');
+  setTimeout(() => { const u = $('#loginUser'); if (u) u.focus(); }, 50);
+}
+
+function hideLoginOverlay() {
+  $('#loginOverlay').classList.remove('open');
+}
+
+function renderAuthHeader() {
+  const area = $('#userArea');
+  if (!STATE.authRequired || !STATE.user) {
+    area.classList.remove('open');
+    return;
+  }
+  area.classList.add('open');
+  $('#userPill').textContent = `👤 ${STATE.user.display_name || STATE.user.username}${STATE.user.is_admin ? ' (admin)' : ''}`;
+  $('#usersAdminBtn').style.display = STATE.user.is_admin ? '' : 'none';
+}
+
+$('#loginForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  $('#loginErr').textContent = '';
+  try {
+    const res = await api('/api/auth/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        username: $('#loginUser').value.trim(),
+        password: $('#loginPass').value,
+      }),
+    });
+    STATE.user = res.user;
+    $('#loginPass').value = '';
+    hideLoginOverlay();
+    renderAuthHeader();
+    await loadAppData();
+  } catch (e) {
+    $('#loginErr').textContent = e.message;
+  }
+});
+
+$('#logoutBtn').addEventListener('click', async () => {
+  try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
+  STATE.user = null;
+  audioEl.pause();
+  renderAuthHeader();
+  showLoginOverlay();
+});
+
+$('#myPwBtn').addEventListener('click', () => {
+  $('#pwModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h2 style="margin:0">Changer mon mot de passe</h2>
+      <button class="btn sm" onclick="$('#pwModalBg').classList.remove('open')">Fermer</button>
+    </div>
+    <form id="myPwForm">
+      <div class="login-field"><label>Mot de passe actuel</label><input id="pwCur" type="password" required></div>
+      <div class="login-field"><label>Nouveau mot de passe (min. 4 car.)</label><input id="pwNew" type="password" minlength="4" required></div>
+      <div class="login-field"><label>Confirmer</label><input id="pwConf" type="password" minlength="4" required></div>
+      <div class="login-err" id="pwErr"></div>
+      <button type="submit" class="btn primary">Mettre à jour</button>
+    </form>
+  `;
+  $('#pwModalBg').classList.add('open');
+  $('#myPwForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if ($('#pwNew').value !== $('#pwConf').value) {
+      $('#pwErr').textContent = 'Les mots de passe ne correspondent pas.';
+      return;
+    }
+    try {
+      await api('/api/auth/password', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ current_password: $('#pwCur').value, new_password: $('#pwNew').value }),
+      });
+      $('#pwModalBg').classList.remove('open');
+      toast('Mot de passe mis à jour (Web & DSub).');
+    } catch (e) {
+      $('#pwErr').textContent = e.message;
+    }
+  });
+});
+$('#pwModalBg').addEventListener('click', ev => { if (ev.target === $('#pwModalBg')) $('#pwModalBg').classList.remove('open'); });
+
+async function openUsersModal() {
+  const data = await api('/api/users');
+  const rows = (data.users || []).map(u => `<tr>
+    <td><b>${esc(u.username)}</b>${u.display_name && u.display_name !== u.username ? ` <span style="color:var(--muted)">(${esc(u.display_name)})</span>` : ''}</td>
+    <td><span class="badge ${u.is_admin ? 'maj' : 'min'}">${esc(u.role)}</span></td>
+    <td>${u.is_active ? 'Actif' : '<span style="color:var(--red)">Désactivé</span>'}</td>
+    <td style="font-size:0.8rem;color:var(--muted)">${u.last_login_at ? new Date(u.last_login_at * 1000).toLocaleString('fr-FR') : 'Jamais'}</td>
+    <td style="white-space:nowrap;display:flex;gap:4px">
+      <button class="btn sm" onclick="adminResetPw(${u.id}, '${esc(u.username)}')">Mot de passe</button>
+      <button class="btn sm" onclick="adminToggleRole(${u.id}, '${u.is_admin ? 'user' : 'admin'}')">${u.is_admin ? '→ user' : '→ admin'}</button>
+      ${STATE.user && u.id !== STATE.user.id ? `<button class="btn sm danger" onclick="adminDelUser(${u.id}, '${esc(u.username)}')">Suppr.</button>` : ''}
+    </td>
+  </tr>`).join('');
+  $('#usersModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h2 style="margin:0">Gestion des utilisateurs (${data.users.length})</h2>
+      <button class="btn sm" onclick="$('#usersModalBg').classList.remove('open')">Fermer</button>
+    </div>
+    <div class="scroll-x" style="margin-bottom:16px"><table>
+      <thead><tr><th>Utilisateur</th><th>Rôle</th><th>Statut</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <div style="border-top:1px solid var(--border);padding-top:14px">
+      <h3 style="margin:0 0 10px 0;font-size:0.95rem">Ajouter un utilisateur (Web + DSub)</h3>
+      <form id="addUserForm" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input id="nuUser" type="text" placeholder="Identifiant" required style="width:140px">
+        <input id="nuName" type="text" placeholder="Nom affiché (opt.)" style="width:150px">
+        <input id="nuPass" type="password" placeholder="Mot de passe" minlength="4" required style="width:150px">
+        <select id="nuRole"><option value="user">user</option><option value="admin">admin</option></select>
+        <button type="submit" class="btn primary sm">Créer</button>
+      </form>
+    </div>
+  `;
+  $('#usersModalBg').classList.add('open');
+  $('#addUserForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    try {
+      await api('/api/users', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          username: $('#nuUser').value.trim(),
+          display_name: $('#nuName').value.trim(),
+          password: $('#nuPass').value,
+          role: $('#nuRole').value,
+        }),
+      });
+      toast('Utilisateur créé.');
+      openUsersModal();
+    } catch (e) { toast(e.message, true); }
+  });
+}
+async function adminResetPw(uid, uname) {
+  const pw = prompt(`Nouveau mot de passe pour ${uname} (min. 4 caractères) :`);
+  if (!pw) return;
+  try {
+    await api(`/api/users/${uid}/password`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ password: pw }),
+    });
+    toast(`Mot de passe de ${uname} mis à jour.`);
+  } catch (e) { toast(e.message, true); }
+}
+async function adminToggleRole(uid, role) {
+  try {
+    await api(`/api/users/${uid}/role`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ role }),
+    });
+    toast(`Rôle mis à jour (${role}).`);
+    openUsersModal();
+  } catch (e) { toast(e.message, true); }
+}
+async function adminDelUser(uid, uname) {
+  if (!confirm(`Supprimer l'utilisateur « ${uname} » ainsi que ses favoris et son historique ?`)) return;
+  try {
+    await api(`/api/users/${uid}`, { method: 'DELETE' });
+    toast(`Utilisateur « ${uname} » supprimé.`);
+    openUsersModal();
+  } catch (e) { toast(e.message, true); }
+}
+$('#usersAdminBtn').addEventListener('click', () => openUsersModal().catch(e => toast(e.message, true)));
+$('#usersModalBg').addEventListener('click', ev => { if (ev.target === $('#usersModalBg')) $('#usersModalBg').classList.remove('open'); });
+
+async function loadAppData() {
   try {
     await Promise.all([loadOverview(), loadPlaylists()]);
     updateGenFields();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function initAll() {
+  try {
+    const me = await api('/api/auth/me');
+    STATE.authRequired = Boolean(me.auth_required);
+    STATE.user = me.user || null;
+    renderAuthHeader();
+    if (STATE.authRequired && !me.authenticated) {
+      showLoginOverlay();
+      return;
+    }
+    await loadAppData();
   } catch (e) {
     toast(e.message, true);
   }

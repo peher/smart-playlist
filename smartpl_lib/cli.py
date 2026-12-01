@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import getpass
 import os
 import re
 import sqlite3
@@ -11,6 +12,14 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import __version__
+from .auth import (
+    create_user,
+    delete_user,
+    list_users,
+    set_user_active,
+    set_user_password,
+    set_user_role,
+)
 from .db import (
     DEFAULT_DB_PATH,
     DEFAULT_LIBRARY_DIR,
@@ -1144,6 +1153,70 @@ def interactive_loop(conn: sqlite3.Connection, library_dir: str, db_path: str, w
             print(yellow("Choix invalide."))
 
 
+def _prompt_new_password(username: str) -> str:
+    pw1 = getpass.getpass(f"Mot de passe pour « {username} » : ")
+    pw2 = getpass.getpass("Confirmez le mot de passe : ")
+    if pw1 != pw2:
+        raise ValueError("Les mots de passe ne correspondent pas.")
+    return pw1
+
+
+def handle_user_command(conn: sqlite3.Connection, actual_db: str, args: argparse.Namespace) -> int:
+    ucmd = args.user_cmd
+    if ucmd == "list":
+        users = list_users(conn)
+        if not users:
+            print(yellow("Aucun utilisateur enregistré en base (mode solo sans authentification)."))
+            return 0
+        print(bold(f"=== Utilisateurs ({len(users)}) ==="))
+        header = f"{'ID':>3}  {'Identifiant':18}  {'Nom affiché':18}  {'Rôle':6}  {'Statut':9}  {'Dernière connexion':16}"
+        print(cyan(header))
+        print(dim("-" * len(header)))
+        for u in users:
+            last_s = fmt_date(u.last_login_at) if u.last_login_at else "Jamais"
+            stat_s = green("actif") if u.is_active else red("désactivé")
+            print(
+                f"{u.id:>3}  {trunc(u.username, 18):18}  {trunc(u.display_name or '-', 18):18}  "
+                f"{u.role:6}  {stat_s:9}  {last_s:16}"
+            )
+        return 0
+
+    try:
+        if ucmd == "add":
+            pw = args.password if args.password is not None else _prompt_new_password(args.username)
+            role = "admin" if args.admin else "user"
+            u = create_user(conn, actual_db, args.username, pw, role=role, display_name=args.name)
+            print(green(f"Utilisateur « {u.username} » créé (rôle : {u.role}, Web + DSub prêts)."))
+            return 0
+        if ucmd == "passwd":
+            pw = args.password if args.password is not None else _prompt_new_password(args.username)
+            u = set_user_password(conn, actual_db, args.username, pw)
+            print(green(f"Mot de passe mis à jour pour « {u.username} » (sessions existantes révoquées)."))
+            return 0
+        if ucmd == "role":
+            u = set_user_role(conn, args.username, args.role)
+            print(green(f"Rôle de « {u.username} » changé en : {u.role}."))
+            return 0
+        if ucmd == "enable":
+            u = set_user_active(conn, args.username, True)
+            print(green(f"Compte « {u.username} » réactivé."))
+            return 0
+        if ucmd == "disable":
+            u = set_user_active(conn, args.username, False)
+            print(green(f"Compte « {u.username} » désactivé et sessions révoquées."))
+            return 0
+        if ucmd == "delete":
+            if not delete_user(conn, args.username):
+                print(red(f"Utilisateur introuvable : {args.username}"), file=sys.stderr)
+                return 1
+            print(green(f"Utilisateur « {args.username} » supprimé."))
+            return 0
+    except ValueError as exc:
+        print(red(f"Erreur : {exc}"), file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="smartpl",
@@ -1186,6 +1259,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_web.add_argument("--host", default="127.0.0.1", help="Adresse d'écoute (défaut : 127.0.0.1)")
     p_web.add_argument("--port", type=int, default=8765, help="Port HTTP (défaut : 8765)")
     p_web.add_argument("--no-open", action="store_true", help="Ne pas ouvrir le navigateur automatiquement")
+    p_web.add_argument("--require-auth", action="store_true", help="Forcer l'authentification même si aucun utilisateur n'existe encore")
+    p_web.add_argument("--no-auth", action="store_true", help="Désactiver l'authentification web (debug local uniquement)")
+
+    p_usr = sub.add_parser("user", help="Gérer les comptes utilisateurs (Web & API Subsonic/DSub)")
+    usr_sub = p_usr.add_subparsers(dest="user_cmd", required=True)
+    usr_sub.add_parser("list", help="Lister les utilisateurs enregistrés")
+
+    p_uadd = usr_sub.add_parser("add", help="Créer un compte utilisateur")
+    p_uadd.add_argument("username", help="Identifiant de connexion (ex. pat)")
+    p_uadd.add_argument("--admin", action="store_true", help="Accorder le rôle administrateur")
+    p_uadd.add_argument("--name", default="", help="Nom affiché (optionnel)")
+    p_uadd.add_argument("--password", default=None, help="Mot de passe (demandé de façon masquée si omis)")
+
+    p_upw = usr_sub.add_parser("passwd", help="Changer le mot de passe d'un utilisateur")
+    p_upw.add_argument("username", help="Identifiant de l'utilisateur")
+    p_upw.add_argument("--password", default=None, help="Nouveau mot de passe (demandé de façon masquée si omis)")
+
+    p_urole = usr_sub.add_parser("role", help="Changer le rôle d'un utilisateur")
+    p_urole.add_argument("username", help="Identifiant de l'utilisateur")
+    p_urole.add_argument("role", choices=["admin", "user"], help="Nouveau rôle")
+
+    p_uen = usr_sub.add_parser("enable", help="Réactiver un compte utilisateur")
+    p_uen.add_argument("username", help="Identifiant de l'utilisateur")
+
+    p_udis = usr_sub.add_parser("disable", help="Désactiver un compte utilisateur")
+    p_udis.add_argument("username", help="Identifiant de l'utilisateur")
+
+    p_udel = usr_sub.add_parser("delete", help="Supprimer définitivement un compte utilisateur")
+    p_udel.add_argument("username", help="Identifiant de l'utilisateur")
 
     p_imp = sub.add_parser("import", help="Importer un fichier .m3u/.m3u8 ou un dossier de playlists en base")
     p_imp.add_argument("path", help="Fichier .m3u/.m3u8 ou dossier contenant des playlists")
@@ -1262,13 +1364,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.cmd == "web":
             actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or args.db
             conn.close()
+            req_auth: Optional[bool] = None
+            if args.require_auth:
+                req_auth = True
+            elif args.no_auth:
+                req_auth = False
             return serve_web(
                 db_path=actual_db,
                 library_dir=args.library,
                 host=args.host,
                 port=args.port,
                 open_browser=not args.no_open,
+                require_auth=req_auth,
             )
+        if args.cmd == "user":
+            actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or args.db
+            return handle_user_command(conn, actual_db, args)
         if args.cmd == "import":
             try:
                 reports = import_m3u_path(conn, args.path, library_dir=args.library, name=args.name)

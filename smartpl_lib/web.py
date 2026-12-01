@@ -10,6 +10,7 @@ import threading
 import urllib.parse
 import webbrowser
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -17,6 +18,24 @@ from mutagen.id3 import ID3, ID3NoHeaderError
 
 from . import __version__
 from .analyzer import ANALYSIS_VERSION
+from .auth import (
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_DAYS,
+    User,
+    authenticate_web,
+    create_session,
+    create_user,
+    delete_session,
+    delete_user,
+    get_session_user,
+    get_user_by_id,
+    has_users,
+    list_users,
+    set_user_active,
+    set_user_password,
+    set_user_role,
+    verify_password,
+)
 from .db import (
     DEFAULT_DB_PATH,
     DEFAULT_LIBRARY_DIR,
@@ -25,12 +44,19 @@ from .db import (
     delete_playlist,
     get_playlist,
     get_playlist_track_paths,
+    get_recent_plays,
+    get_starred_items,
+    get_starred_keys,
     get_stats,
     list_playlists,
     load_tracks,
     normalize_search,
     open_db,
+    record_play,
     save_playlist,
+    star_item,
+    unstar_item,
+    update_playlist_visibility,
 )
 from .engine import (
     MOODS,
@@ -276,7 +302,11 @@ def _query_scatter(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Di
     return {"total": total_matching, "sampled": len(points), "points": points}
 
 
-def _query_tracks(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Dict[str, Any]:
+def _query_tracks(
+    conn: sqlite3.Connection,
+    params: Dict[str, List[str]],
+    user: Optional[User] = None,
+) -> Dict[str, Any]:
     q = (params.get("q", [""])[0] or "").strip()
     genre = (params.get("genre", [""])[0] or "").strip()
     mode = (params.get("mode", [""])[0] or "").strip()
@@ -407,8 +437,10 @@ def _query_tracks(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Dic
         pl_map: Dict[str, List[str]] = {}
         for pr in pl_rows:
             pl_map.setdefault(pr["track_path"], []).append(pr["name"])
+        starred_set = get_starred_keys(conn, user.id, "track") if user else set()
         for d in page_dicts:
             d["playlists"] = pl_map.get(d["path"], [])
+            d["starred"] = d["path"] in starred_set
 
     return {
         "total": total,
@@ -500,6 +532,9 @@ def _build_playlist_detail(conn: sqlite3.Connection, pl_id: int) -> Optional[Dic
             "total_size": pl.total_size,
             "avg_bpm": pl.avg_bpm,
             "avg_energy": pl.avg_energy,
+            "owner_id": pl.owner_id,
+            "owner_name": pl.owner_name,
+            "is_public": pl.is_public,
             "updated_at": pl.updated_at,
         },
         "radar": radar,
@@ -724,6 +759,7 @@ def create_server(
     library_dir: str = DEFAULT_LIBRARY_DIR,
     host: str = "127.0.0.1",
     port: int = 8765,
+    require_auth: Optional[bool] = None,
 ) -> ThreadingHTTPServer:
     """Create a configured ThreadingHTTPServer for smart-playlist."""
 
@@ -733,12 +769,15 @@ def create_server(
             if os.environ.get("SMARTPL_WEB_DEBUG"):
                 super().log_message(fmt, *args)
 
-        def _send_json(self, code: int, payload: Any) -> None:
+        def _send_json(self, code: int, payload: Any, extra_headers: Optional[Dict[str, str]] = None) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
             self.end_headers()
             self.wfile.write(raw)
 
@@ -752,6 +791,69 @@ def create_server(
                     self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
+
+        def _get_session_token(self) -> str:
+            raw_cookie = self.headers.get("Cookie") or ""
+            if not raw_cookie:
+                return ""
+            c = SimpleCookie()
+            try:
+                c.load(raw_cookie)
+            except Exception:
+                return ""
+            morsel = c.get(SESSION_COOKIE_NAME)
+            return morsel.value if morsel else ""
+
+        def _is_https(self) -> bool:
+            proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+            return proto == "https"
+
+        def _session_cookie_header(self, token: str, clear: bool = False) -> str:
+            max_age = 0 if clear else SESSION_TTL_DAYS * 86400
+            val = "" if clear else token
+            parts = [
+                f"{SESSION_COOKIE_NAME}={val}",
+                "Path=/",
+                f"Max-Age={max_age}",
+                "HttpOnly",
+                "SameSite=Lax",
+            ]
+            if self._is_https():
+                parts.append("Secure")
+            return "; ".join(parts)
+
+        def _resolve_auth(self, conn: sqlite3.Connection) -> Tuple[bool, Optional[User]]:
+            auth_active = require_auth if require_auth is not None else has_users(conn)
+            if not auth_active:
+                return False, None
+            user = get_session_user(conn, self._get_session_token())
+            return True, user
+
+        def _require_auth(self, conn: sqlite3.Connection) -> Tuple[bool, Optional[User]]:
+            auth_active, user = self._resolve_auth(conn)
+            if auth_active and user is None:
+                self._send_json(401, {"error": "Authentification requise.", "auth_required": True})
+                return False, None
+            return True, user
+
+        def _require_admin(self, conn: sqlite3.Connection) -> Optional[User]:
+            ok, user = self._require_auth(conn)
+            if not ok:
+                return None
+            if user is None or user.role != "admin":
+                self._send_json(403, {"error": "Accès réservé aux administrateurs."})
+                return None
+            return user
+
+        def _can_view_playlist(self, pl: Any, user: Optional[User]) -> bool:
+            if user is None or user.role == "admin":
+                return True
+            return bool(pl.is_public) or (pl.owner_id == user.id)
+
+        def _can_edit_playlist(self, pl: Any, user: Optional[User]) -> bool:
+            if user is None or user.role == "admin":
+                return True
+            return pl.owner_id == user.id
 
         def _stream_audio_file(self, file_path: str) -> None:
             try:
@@ -833,6 +935,48 @@ def create_server(
 
             conn = open_db(db_path)
             try:
+                if path == "/api/auth/me":
+                    auth_active, user = self._resolve_auth(conn)
+                    self._send_json(
+                        200,
+                        {
+                            "auth_required": auth_active,
+                            "authenticated": (not auth_active) or (user is not None),
+                            "user": user.to_dict() if user else None,
+                        },
+                    )
+                    return
+
+                ok, user = self._require_auth(conn)
+                if not ok:
+                    return
+
+                if path == "/api/users":
+                    if not self._require_admin(conn):
+                        return
+                    self._send_json(200, {"users": [u.to_dict() for u in list_users(conn)]})
+                    return
+
+                if path == "/api/starred":
+                    if user is None:
+                        self._send_json(200, {"items": [], "track_paths": []})
+                        return
+                    items = get_starred_items(conn, user.id)
+                    track_paths = [it["item_key"] for it in items if it["item_type"] == "track"]
+                    self._send_json(200, {"items": items, "track_paths": track_paths})
+                    return
+
+                if path == "/api/recent":
+                    lim = min(200, max(5, int(qs.get("limit", ["50"])[0] or 50)))
+                    recent = get_recent_plays(conn, user_id=user.id if user else None, limit=lim)
+                    out = []
+                    for tr, ts in recent:
+                        d = _track_to_dict(tr)
+                        d["played_at"] = ts
+                        out.append(d)
+                    self._send_json(200, {"tracks": out})
+                    return
+
                 if path == "/api/overview":
                     self._send_json(200, _build_overview(conn, library_dir, db_path))
                     return
@@ -840,7 +984,7 @@ def create_server(
                     self._send_json(200, _query_scatter(conn, qs))
                     return
                 if path == "/api/tracks":
-                    self._send_json(200, _query_tracks(conn, qs))
+                    self._send_json(200, _query_tracks(conn, qs, user=user))
                     return
                 if path == "/api/similar":
                     res = _query_similar(conn, qs)
@@ -874,7 +1018,11 @@ def create_server(
                     self._send_bytes(200, mime, img_bytes, {"Cache-Control": "public, max-age=3600"})
                     return
                 if path == "/api/playlists":
-                    pls = list_playlists(conn)
+                    pls = list_playlists(
+                        conn,
+                        user_id=user.id if user else None,
+                        is_admin=(user.role == "admin") if user else True,
+                    )
                     self._send_json(
                         200,
                         {
@@ -890,6 +1038,10 @@ def create_server(
                                     "total_size": p.total_size,
                                     "avg_bpm": p.avg_bpm,
                                     "avg_energy": p.avg_energy,
+                                    "owner_id": p.owner_id,
+                                    "owner_name": p.owner_name,
+                                    "is_public": p.is_public,
+                                    "can_edit": self._can_edit_playlist(p, user),
                                     "updated_at": p.updated_at,
                                 }
                                 for p in pls
@@ -904,6 +1056,9 @@ def create_server(
                     pl, tracks = get_playlist(conn, pid)
                     if not pl:
                         self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_view_playlist(pl, user):
+                        self._send_json(403, {"error": "Accès refusé à cette playlist privée."})
                         return
                     rel = (qs.get("relative", ["0"])[0] or "0") == "1"
                     sibling_pl = os.path.join(os.path.dirname(os.path.abspath(library_dir.rstrip("/"))), "playlists")
@@ -921,10 +1076,19 @@ def create_server(
 
                 m_pl = re.match(r"^/api/playlists/(\d+)$", path)
                 if m_pl:
-                    detail = _build_playlist_detail(conn, int(m_pl.group(1)))
+                    pid = int(m_pl.group(1))
+                    pl_obj, _ = get_playlist(conn, pid)
+                    if not pl_obj:
+                        self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_view_playlist(pl_obj, user):
+                        self._send_json(403, {"error": "Accès refusé à cette playlist privée."})
+                        return
+                    detail = _build_playlist_detail(conn, pid)
                     if not detail:
                         self._send_json(404, {"error": "Playlist introuvable"})
                         return
+                    detail["playlist"]["can_edit"] = self._can_edit_playlist(pl_obj, user)
                     self._send_json(200, detail)
                     return
 
@@ -935,16 +1099,185 @@ def create_server(
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
-            body = self._read_json_body()
-            if body is None:
-                self._send_json(400, {"error": "Corps JSON invalide"})
-                return
 
             conn = open_db(db_path)
             try:
+                if path == "/api/auth/logout":
+                    tok = self._get_session_token()
+                    if tok:
+                        delete_session(conn, tok)
+                    self._send_json(200, {"ok": True}, {"Set-Cookie": self._session_cookie_header("", clear=True)})
+                    return
+
+                body = self._read_json_body()
+                if body is None:
+                    self._send_json(400, {"error": "Corps JSON invalide"})
+                    return
+
+                if path == "/api/auth/login":
+                    username = str(body.get("username") or "").strip()
+                    password = str(body.get("password") or "")
+                    user_ok = authenticate_web(conn, username, password)
+                    if not user_ok:
+                        self._send_json(401, {"error": "Nom d'utilisateur ou mot de passe incorrect."})
+                        return
+                    ua = self.headers.get("User-Agent") or ""
+                    tok = create_session(conn, user_ok.id, user_agent=ua)
+                    self._send_json(
+                        200,
+                        {"user": user_ok.to_dict()},
+                        {"Set-Cookie": self._session_cookie_header(tok, clear=False)},
+                    )
+                    return
+
+                ok, user = self._require_auth(conn)
+                if not ok:
+                    return
+
+                if path == "/api/auth/password":
+                    if user is None:
+                        self._send_json(400, {"error": "Aucun compte connecté."})
+                        return
+                    cur_pw = str(body.get("current_password") or "")
+                    new_pw = str(body.get("new_password") or "")
+                    row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user.id,)).fetchone()
+                    if not row or not verify_password(cur_pw, row["password_hash"]):
+                        self._send_json(403, {"error": "Mot de passe actuel incorrect."})
+                        return
+                    try:
+                        set_user_password(conn, db_path, user.id, new_pw, invalidate_sessions=True)
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    tok = create_session(conn, user.id, user_agent=self.headers.get("User-Agent") or "")
+                    self._send_json(
+                        200,
+                        {"ok": True},
+                        {"Set-Cookie": self._session_cookie_header(tok, clear=False)},
+                    )
+                    return
+
+                if path == "/api/users":
+                    if not self._require_admin(conn):
+                        return
+                    try:
+                        created = create_user(
+                            conn,
+                            db_path,
+                            username=str(body.get("username") or ""),
+                            password=str(body.get("password") or ""),
+                            role=str(body.get("role") or "user"),
+                            display_name=str(body.get("display_name") or ""),
+                        )
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(201, {"user": created.to_dict()})
+                    return
+
+                m_upw = re.match(r"^/api/users/(\d+)/password$", path)
+                if m_upw:
+                    if not self._require_admin(conn):
+                        return
+                    uid = int(m_upw.group(1))
+                    try:
+                        updated = set_user_password(conn, db_path, uid, str(body.get("password") or ""))
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(200, {"user": updated.to_dict()})
+                    return
+
+                m_urole = re.match(r"^/api/users/(\d+)/role$", path)
+                if m_urole:
+                    admin_u = self._require_admin(conn)
+                    if not admin_u:
+                        return
+                    uid = int(m_urole.group(1))
+                    new_role = str(body.get("role") or "").strip().lower()
+                    target = get_user_by_id(conn, uid)
+                    if not target:
+                        self._send_json(404, {"error": "Utilisateur introuvable."})
+                        return
+                    if target.role == "admin" and new_role != "admin":
+                        admins = [u for u in list_users(conn) if u.role == "admin" and u.is_active]
+                        if len(admins) <= 1:
+                            self._send_json(400, {"error": "Impossible de retirer le rôle admin au dernier administrateur actif."})
+                            return
+                    try:
+                        updated = set_user_role(conn, uid, new_role)
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(200, {"user": updated.to_dict()})
+                    return
+
+                m_uact = re.match(r"^/api/users/(\d+)/active$", path)
+                if m_uact:
+                    admin_u = self._require_admin(conn)
+                    if not admin_u:
+                        return
+                    uid = int(m_uact.group(1))
+                    active = bool(body.get("is_active", True))
+                    if uid == admin_u.id and not active:
+                        self._send_json(400, {"error": "Impossible de désactiver votre propre compte."})
+                        return
+                    try:
+                        updated = set_user_active(conn, uid, active)
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(200, {"user": updated.to_dict()})
+                    return
+
+                if path == "/api/star":
+                    if user is None:
+                        self._send_json(400, {"error": "Créez au moins un utilisateur pour utiliser les favoris personnels."})
+                        return
+                    item_type = str(body.get("item_type") or "track").strip()
+                    item_key = str(body.get("item_key") or "").strip()
+                    if not item_key:
+                        self._send_json(400, {"error": "item_key requis."})
+                        return
+                    try:
+                        star_item(conn, user.id, item_type, item_key)
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(200, {"starred": True, "item_type": item_type, "item_key": item_key})
+                    return
+
+                if path == "/api/play":
+                    track_path = str(body.get("path") or "").strip()
+                    if not track_path:
+                        self._send_json(400, {"error": "Paramètre path requis."})
+                        return
+                    row = conn.execute("SELECT path FROM tracks WHERE path = ?", (track_path,)).fetchone()
+                    if not row:
+                        self._send_json(404, {"error": "Titre introuvable."})
+                        return
+                    record_play(conn, track_path, user_id=user.id if user else None)
+                    self._send_json(200, {"ok": True})
+                    return
+
                 if path == "/api/generate":
                     code, payload = _handle_generate(conn, body)
                     self._send_json(code, payload)
+                    return
+
+                m_pl_vis = re.match(r"^/api/playlists/(\d+)/visibility$", path)
+                if m_pl_vis:
+                    pid = int(m_pl_vis.group(1))
+                    pl_obj, _ = get_playlist(conn, pid)
+                    if not pl_obj:
+                        self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_edit_playlist(pl_obj, user):
+                        self._send_json(403, {"error": "Seul le propriétaire ou un admin peut modifier cette playlist."})
+                        return
+                    is_pub = bool(body.get("is_public", True))
+                    update_playlist_visibility(conn, pid, is_pub)
+                    self._send_json(200, {"id": pid, "is_public": is_pub})
                     return
 
                 if path == "/api/playlists/save":
@@ -952,6 +1285,10 @@ def create_server(
                     track_paths = body.get("track_paths") or []
                     if not name or not isinstance(track_paths, list) or not track_paths:
                         self._send_json(400, {"error": "Nom et liste de pistes requis."})
+                        return
+                    existing_pl, _ = get_playlist(conn, name)
+                    if existing_pl and not self._can_edit_playlist(existing_pl, user):
+                        self._send_json(403, {"error": "Une playlist appartenant à un autre utilisateur porte déjà ce nom."})
                         return
                     placeholders = ",".join("?" for _ in track_paths)
                     rows = conn.execute(
@@ -963,6 +1300,8 @@ def create_server(
                     if not ordered:
                         self._send_json(400, {"error": "Aucune piste valide trouvée en base."})
                         return
+                    is_pub_raw = body.get("is_public")
+                    is_pub_val = None if is_pub_raw is None else bool(is_pub_raw)
                     saved = save_playlist(
                         conn,
                         name=name,
@@ -970,8 +1309,19 @@ def create_server(
                         kind=str(body.get("kind") or "custom"),
                         params=body.get("params") if isinstance(body.get("params"), dict) else {},
                         order_mode=str(body.get("order_mode") or "flow"),
+                        owner_id=user.id if user else None,
+                        is_public=is_pub_val,
                     )
-                    self._send_json(200, {"id": saved.id, "name": saved.name, "track_count": saved.track_count})
+                    self._send_json(
+                        200,
+                        {
+                            "id": saved.id,
+                            "name": saved.name,
+                            "track_count": saved.track_count,
+                            "owner_name": saved.owner_name,
+                            "is_public": saved.is_public,
+                        },
+                    )
                     return
 
                 self._send_json(404, {"error": "Route introuvable"})
@@ -980,19 +1330,56 @@ def create_server(
 
         def do_DELETE(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
-            m_pl = re.match(r"^/api/playlists/(\d+)$", parsed.path)
-            if not m_pl:
-                self._send_json(404, {"error": "Route introuvable"})
-                return
+            qs = urllib.parse.parse_qs(parsed.query)
             conn = open_db(db_path)
             try:
-                pid = int(m_pl.group(1))
-                pl, _ = get_playlist(conn, pid)
-                if not pl:
-                    self._send_json(404, {"error": "Playlist introuvable"})
+                ok, user = self._require_auth(conn)
+                if not ok:
                     return
-                delete_playlist(conn, pid)
-                self._send_json(200, {"deleted": pid, "name": pl.name})
+
+                if parsed.path == "/api/star":
+                    if user is None:
+                        self._send_json(400, {"error": "Aucun compte connecté."})
+                        return
+                    item_type = (qs.get("item_type", ["track"])[0] or "track").strip()
+                    item_key = (qs.get("item_key", [""])[0] or "").strip()
+                    if not item_key:
+                        self._send_json(400, {"error": "item_key requis."})
+                        return
+                    unstar_item(conn, user.id, item_type, item_key)
+                    self._send_json(200, {"starred": False, "item_type": item_type, "item_key": item_key})
+                    return
+
+                m_u = re.match(r"^/api/users/(\d+)$", parsed.path)
+                if m_u:
+                    admin_u = self._require_admin(conn)
+                    if not admin_u:
+                        return
+                    uid = int(m_u.group(1))
+                    if uid == admin_u.id:
+                        self._send_json(400, {"error": "Impossible de supprimer votre propre compte."})
+                        return
+                    if not delete_user(conn, uid):
+                        self._send_json(404, {"error": "Utilisateur introuvable."})
+                        return
+                    self._send_json(200, {"deleted": uid})
+                    return
+
+                m_pl = re.match(r"^/api/playlists/(\d+)$", parsed.path)
+                if m_pl:
+                    pid = int(m_pl.group(1))
+                    pl, _ = get_playlist(conn, pid)
+                    if not pl:
+                        self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_edit_playlist(pl, user):
+                        self._send_json(403, {"error": "Seul le propriétaire ou un admin peut supprimer cette playlist."})
+                        return
+                    delete_playlist(conn, pid)
+                    self._send_json(200, {"deleted": pid, "name": pl.name})
+                    return
+
+                self._send_json(404, {"error": "Route introuvable"})
             finally:
                 conn.close()
 
@@ -1005,18 +1392,27 @@ def serve_web(
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
+    require_auth: Optional[bool] = None,
 ) -> int:
     """Start the local web dashboard until Ctrl+C."""
     # Trigger any pending legacy DB migration once cleanly on startup
     conn = open_db(db_path)
     actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or db_path
+    auth_mode = require_auth if require_auth is not None else has_users(conn)
     conn.close()
 
-    server = create_server(db_path=actual_db, library_dir=library_dir, host=host, port=port)
+    server = create_server(
+        db_path=actual_db,
+        library_dir=library_dir,
+        host=host,
+        port=port,
+        require_auth=require_auth,
+    )
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}"
     print(f"Interface web smart-playlist démarrée sur : {url}")
     print(f"Base SQLite : {actual_db}")
+    print(f"Authentification : {'activée (multi-utilisateurs)' if auth_mode else 'désactivée (aucun utilisateur en base)'}")
     print("Appuyez sur Ctrl+C pour arrêter le serveur.")
 
     if open_browser:
