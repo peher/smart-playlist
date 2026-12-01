@@ -68,7 +68,13 @@ from .engine import (
     search_tracks,
     track_acoustic_distance,
 )
-from .subsonic import SubsonicDispatcher
+from .subsonic import (
+    SubsonicDispatcher,
+    _album_key,
+    _find_folder_cover,
+    _guess_track_number,
+    _resize_cover_if_requested,
+)
 
 UI_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_ui.html")
 
@@ -481,6 +487,269 @@ def _query_similar(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Di
         similar_out.append(td)
 
     return {"seed": _track_to_dict(seed), "similar": similar_out}
+
+
+def _query_albums(
+    conn: sqlite3.Connection,
+    params: Dict[str, List[str]],
+    user: Optional[User] = None,
+) -> Dict[str, Any]:
+    q = (params.get("q", [""])[0] or "").strip()
+    genre = (params.get("genre", [""])[0] or "").strip()
+    sort = (params.get("sort", ["artist"])[0] or "artist").strip()
+    page = max(1, int(params.get("page", ["1"])[0] or 1))
+    per_page = min(120, max(12, int(params.get("per_page", ["48"])[0] or 48)))
+
+    where = []
+    args: List[Any] = []
+    if genre:
+        where.append("LOWER(genre) = LOWER(?)")
+        args.append(genre)
+    sql_w = (" WHERE " + " AND ".join(where)) if where else ""
+
+    rows = conn.execute(
+        f"""
+        SELECT
+            CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END AS art,
+            CASE WHEN album = '' THEN 'Album inconnu' ELSE album END AS alb,
+            COUNT(*) AS song_count,
+            COALESCE(SUM(duration), 0.0) AS total_duration,
+            COALESCE(SUM(size), 0) AS total_size,
+            MAX(year) AS year,
+            MAX(genre) AS genre,
+            MAX(mtime) AS max_mtime,
+            MIN(path) AS cover_path,
+            AVG(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS avg_bpm,
+            AVG(CASE WHEN analyzed = 1 THEN energy END) AS avg_energy
+        FROM tracks{sql_w}
+        GROUP BY art, alb
+        """,
+        args,
+    ).fetchall()
+
+    starred_al = get_starred_keys(conn, user.id, "album") if user else set()
+    tokens = normalize_search(q).split() if q else []
+
+    items = []
+    for r in rows:
+        art = r["art"].strip()
+        alb = r["alb"].strip()
+        if tokens:
+            hay = normalize_search(f"{art} {alb} {r['genre'] or ''}")
+            if not all(tok in hay for tok in tokens):
+                continue
+        is_st = _album_key(art, alb) in starred_al
+        if sort == "starred" and not is_st:
+            continue
+        items.append(
+            {
+                "artist": art,
+                "album": alb,
+                "song_count": int(r["song_count"]),
+                "total_duration": round(float(r["total_duration"] or 0.0), 1),
+                "total_size": int(r["total_size"] or 0),
+                "year": r["year"],
+                "genre": r["genre"] or "",
+                "mtime": float(r["max_mtime"] or 0.0),
+                "cover_path": r["cover_path"],
+                "avg_bpm": round(float(r["avg_bpm"]), 1) if r["avg_bpm"] else 0.0,
+                "avg_energy": round(float(r["avg_energy"]), 2) if r["avg_energy"] is not None else 0.0,
+                "starred": is_st,
+            }
+        )
+
+    if sort == "random":
+        import random
+        random.shuffle(items)
+    elif sort == "recent":
+        items.sort(key=lambda x: x["mtime"], reverse=True)
+    elif sort == "year_desc":
+        items.sort(key=lambda x: (x["year"] or 0, normalize_search(x["album"])), reverse=True)
+    elif sort == "year_asc":
+        items.sort(key=lambda x: (x["year"] or 9999, normalize_search(x["album"])))
+    elif sort == "album":
+        items.sort(key=lambda x: (normalize_search(x["album"]), normalize_search(x["artist"])))
+    else:  # artist / starred
+        items.sort(key=lambda x: (normalize_search(x["artist"]), x["year"] or 9999, normalize_search(x["album"])))
+
+    total = len(items)
+    start = (page - 1) * per_page
+    return {
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "pages": max(1, (total + per_page - 1) // per_page),
+        "albums": items[start : start + per_page],
+    }
+
+
+def _query_album_detail(
+    conn: sqlite3.Connection,
+    artist: str,
+    album: str,
+    user: Optional[User] = None,
+) -> Optional[Dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT * FROM tracks
+        WHERE (CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END) = ?
+          AND (CASE WHEN album = '' THEN 'Album inconnu' ELSE album END) = ?
+        """,
+        (artist, album),
+    ).fetchall()
+    if not rows:
+        return None
+    tracks = [_row_to_track(r) for r in rows]
+    tracks.sort(key=lambda t: (_guess_track_number(t.path) or 9999, normalize_search(os.path.basename(t.path))))
+
+    starred_t = get_starred_keys(conn, user.id, "track") if user else set()
+    starred_al = get_starred_keys(conn, user.id, "album") if user else set()
+    paths = [t.path for t in tracks]
+    ph = ",".join("?" for _ in paths)
+    pl_rows = conn.execute(
+        f"""
+        SELECT pt.track_path, p.name
+        FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
+        WHERE pt.track_path IN ({ph}) ORDER BY p.name ASC
+        """,
+        tuple(paths),
+    ).fetchall()
+    pl_map: Dict[str, List[str]] = {}
+    for pr in pl_rows:
+        pl_map.setdefault(pr["track_path"], []).append(pr["name"])
+
+    out_tracks = []
+    for idx, t in enumerate(tracks, 1):
+        d = _track_to_dict(t)
+        d["track_num"] = _guess_track_number(t.path) or idx
+        d["starred"] = t.path in starred_t
+        d["playlists"] = pl_map.get(t.path, [])
+        out_tracks.append(d)
+
+    analyzed = [t for t in tracks if t.analyzed]
+    bpms = [t.bpm for t in analyzed if t.bpm > 0]
+    years = [t.year for t in tracks if t.year]
+    genres = [t.genre for t in tracks if t.genre]
+    return {
+        "artist": artist,
+        "album": album,
+        "year": max(years) if years else None,
+        "genre": genres[0] if genres else "",
+        "song_count": len(tracks),
+        "total_duration": round(sum(t.duration for t in tracks), 1),
+        "total_size": sum(t.size for t in tracks),
+        "avg_bpm": round(sum(bpms) / len(bpms), 1) if bpms else 0.0,
+        "avg_energy": round(sum(t.energy for t in analyzed) / len(analyzed), 2) if analyzed else 0.0,
+        "cover_path": tracks[0].path,
+        "starred": _album_key(artist, album) in starred_al,
+        "tracks": out_tracks,
+    }
+
+
+def _query_artists(
+    conn: sqlite3.Connection,
+    params: Dict[str, List[str]],
+    user: Optional[User] = None,
+) -> Dict[str, Any]:
+    q = (params.get("q", [""])[0] or "").strip()
+    letter = (params.get("letter", [""])[0] or "").strip().upper()
+    page = max(1, int(params.get("page", ["1"])[0] or 1))
+    per_page = min(150, max(12, int(params.get("per_page", ["60"])[0] or 60)))
+
+    rows = conn.execute(
+        """
+        SELECT
+            CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END AS art,
+            COUNT(*) AS track_count,
+            COUNT(DISTINCT CASE WHEN album = '' THEN 'Album inconnu' ELSE album END) AS album_count,
+            MIN(path) AS cover_path,
+            MAX(genre) AS genre
+        FROM tracks
+        GROUP BY art
+        """
+    ).fetchall()
+    starred_ar = get_starred_keys(conn, user.id, "artist") if user else set()
+    tokens = normalize_search(q).split() if q else []
+
+    items = []
+    for r in rows:
+        art = r["art"].strip()
+        norm = normalize_search(art)
+        if tokens and not all(tok in norm for tok in tokens):
+            continue
+        if letter:
+            first_ch = next((c.upper() for c in norm if "a" <= c <= "z"), "#")
+            if first_ch != letter:
+                continue
+        items.append(
+            {
+                "artist": art,
+                "album_count": int(r["album_count"]),
+                "track_count": int(r["track_count"]),
+                "cover_path": r["cover_path"],
+                "genre": r["genre"] or "",
+                "starred": art in starred_ar,
+            }
+        )
+    items.sort(key=lambda x: normalize_search(x["artist"]))
+    total = len(items)
+    start = (page - 1) * per_page
+    return {
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "pages": max(1, (total + per_page - 1) // per_page),
+        "artists": items[start : start + per_page],
+    }
+
+
+def _query_artist_detail(
+    conn: sqlite3.Connection,
+    artist: str,
+    user: Optional[User] = None,
+) -> Optional[Dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT
+            CASE WHEN album = '' THEN 'Album inconnu' ELSE album END AS alb,
+            COUNT(*) AS song_count,
+            COALESCE(SUM(duration), 0.0) AS total_duration,
+            MAX(year) AS year,
+            MAX(genre) AS genre,
+            MIN(path) AS cover_path
+        FROM tracks
+        WHERE (CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END) = ?
+        GROUP BY alb
+        """,
+        (artist,),
+    ).fetchall()
+    if not rows:
+        return None
+    starred_ar = get_starred_keys(conn, user.id, "artist") if user else set()
+    starred_al = get_starred_keys(conn, user.id, "album") if user else set()
+    albums = [
+        {
+            "artist": artist,
+            "album": r["alb"].strip(),
+            "song_count": int(r["song_count"]),
+            "total_duration": round(float(r["total_duration"] or 0.0), 1),
+            "year": r["year"],
+            "genre": r["genre"] or "",
+            "cover_path": r["cover_path"],
+            "starred": _album_key(artist, r["alb"].strip()) in starred_al,
+        }
+        for r in rows
+    ]
+    albums.sort(key=lambda a: (a["year"] or 9999, normalize_search(a["album"])))
+    total_tracks = sum(a["song_count"] for a in albums)
+    return {
+        "artist": artist,
+        "album_count": len(albums),
+        "track_count": total_tracks,
+        "cover_path": albums[0]["cover_path"],
+        "starred": artist in starred_ar,
+        "albums": albums,
+    }
 
 
 def _build_playlist_detail(conn: sqlite3.Connection, pl_id: int) -> Optional[Dict[str, Any]]:
@@ -1009,11 +1278,54 @@ def create_server(
 
                 if path == "/api/starred":
                     if user is None:
-                        self._send_json(200, {"items": [], "track_paths": []})
+                        self._send_json(200, {"items": [], "track_paths": [], "tracks": [], "albums": []})
                         return
                     items = get_starred_items(conn, user.id)
                     track_paths = [it["item_key"] for it in items if it["item_type"] == "track"]
-                    self._send_json(200, {"items": items, "track_paths": track_paths})
+                    starred_tracks_out = []
+                    if track_paths:
+                        ph = ",".join("?" for _ in track_paths)
+                        trows = conn.execute(f"SELECT * FROM tracks WHERE path IN ({ph})", tuple(track_paths)).fetchall()
+                        by_p = {r["path"]: _row_to_track(r) for r in trows}
+                        for p in track_paths:
+                            if p in by_p:
+                                d = _track_to_dict(by_p[p])
+                                d["starred"] = True
+                                starred_tracks_out.append(d)
+                    al_res = _query_albums(conn, {"sort": ["starred"], "per_page": ["120"]}, user=user)
+                    self._send_json(
+                        200,
+                        {
+                            "items": items,
+                            "track_paths": track_paths,
+                            "tracks": starred_tracks_out,
+                            "albums": al_res["albums"],
+                        },
+                    )
+                    return
+
+                if path == "/api/albums":
+                    self._send_json(200, _query_albums(conn, qs, user=user))
+                    return
+                if path == "/api/album":
+                    art = (qs.get("artist", [""])[0] or "").strip()
+                    alb = (qs.get("album", [""])[0] or "").strip()
+                    det = _query_album_detail(conn, art, alb, user=user)
+                    if not det:
+                        self._send_json(404, {"error": "Album introuvable"})
+                        return
+                    self._send_json(200, det)
+                    return
+                if path == "/api/artists":
+                    self._send_json(200, _query_artists(conn, qs, user=user))
+                    return
+                if path == "/api/artist":
+                    art = (qs.get("artist", [""])[0] or "").strip()
+                    det = _query_artist_detail(conn, art, user=user)
+                    if not det:
+                        self._send_json(404, {"error": "Artiste introuvable"})
+                        return
+                    self._send_json(200, det)
                     return
 
                 if path == "/api/recent":
@@ -1060,12 +1372,14 @@ def create_server(
                     if not row or not os.path.isfile(track_path):
                         self._send_json(404, {"error": "Pochette introuvable"})
                         return
-                    art = _extract_cover_art(track_path)
+                    art = _extract_cover_art(track_path) or _find_folder_cover(track_path)
                     if not art:
-                        self._send_json(404, {"error": "Aucune pochette embarquée"})
+                        self._send_json(404, {"error": "Aucune pochette disponible"})
                         return
-                    mime, img_bytes = art
-                    self._send_bytes(200, mime, img_bytes, {"Cache-Control": "public, max-age=3600"})
+                    size_raw = (qs.get("size", [""])[0] or "").strip()
+                    req_size = int(size_raw) if size_raw.isdigit() else None
+                    mime, img_bytes = _resize_cover_if_requested(art[0], art[1], req_size)
+                    self._send_bytes(200, mime, img_bytes, {"Cache-Control": "public, max-age=86400"})
                     return
                 if path == "/api/playlists":
                     pls = list_playlists(

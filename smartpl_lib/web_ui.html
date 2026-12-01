@@ -224,6 +224,72 @@ tr:hover td { background: var(--surface2); }
 .login-err { color: var(--red); font-size: 0.85rem; min-height: 1.2em; margin-bottom: 10px; }
 .user-area { display: none; align-items: center; gap: 6px; flex-wrap: wrap; }
 .user-area.open { display: flex; }
+.subnav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+.subnav button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.album-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 14px;
+}
+.album-card {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 12px;
+  overflow: hidden; cursor: pointer; transition: transform 0.14s ease, border-color 0.14s ease;
+  display: flex; flex-direction: column;
+}
+.album-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+.album-cover {
+  position: relative; aspect-ratio: 1 / 1; background: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 2.2rem; color: var(--muted); overflow: hidden;
+}
+.album-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.album-play-fab {
+  position: absolute; right: 8px; bottom: 8px;
+  width: 36px; height: 36px; border-radius: 50%; border: none;
+  background: var(--accent); color: #fff; font-size: 0.95rem; cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0.92; transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.album-play-fab:hover { transform: scale(1.08); opacity: 1; }
+.album-info { padding: 10px 11px; display: flex; flex-direction: column; gap: 2px; }
+.album-title { font-weight: 700; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album-artist { font-size: 0.8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album-artist:hover { color: var(--accent); text-decoration: underline; }
+.album-meta { font-size: 0.74rem; color: var(--muted); display: flex; justify-content: space-between; margin-top: 3px; }
+.alpha-bar { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; }
+.alpha-bar button { padding: 3px 7px; font-size: 0.76rem; min-width: 28px; }
+.alpha-bar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.artist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.artist-card {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; cursor: pointer; display: flex; align-items: center; gap: 11px;
+}
+.artist-card:hover { border-color: var(--accent); }
+.artist-thumb {
+  width: 46px; height: 46px; border-radius: 50%; background: var(--bg);
+  border: 1px solid var(--border); flex-shrink: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 1.1rem;
+}
+.artist-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.detail-hero { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 16px; }
+.detail-cover {
+  width: 180px; height: 180px; border-radius: 12px; background: var(--bg);
+  border: 1px solid var(--border); overflow: hidden; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; font-size: 3rem; color: var(--muted);
+}
+.detail-cover img { width: 100%; height: 100%; object-fit: cover; }
+.heart-btn { cursor: pointer; background: transparent; border: none; font-size: 1rem; color: var(--muted); padding: 2px 5px; }
+.heart-btn.on { color: var(--rose); }
+.heart-btn:hover { color: var(--rose); }
+@media (max-width: 720px) {
+  header { padding: 8px 12px; gap: 8px; }
+  main { padding: 12px 10px 120px 10px; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .album-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .detail-cover { width: 120px; height: 120px; }
+  .player-bar { padding: 8px 10px; gap: 8px; }
+  .player-meta { max-width: 100%; flex: 1; }
+}
 </style>
 </head>
 <body>
@@ -250,6 +316,7 @@ tr:hover td { background: var(--surface2); }
   <div class="brand"><span class="logo">♪</span> smart-playlist</div>
   <nav>
     <button class="active" data-tab="overview">Tableau de bord</button>
+    <button data-tab="library">Bibliothèque</button>
     <button data-tab="explorer">Explorateur</button>
     <button data-tab="playlists">Playlists</button>
     <button data-tab="generator">Générateur</button>
@@ -323,6 +390,22 @@ tr:hover td { background: var(--surface2); }
     <div class="card">
       <h2>Genres principaux <span style="font-size:0.78rem;color:var(--muted);font-weight:400">(cliquez sur un genre pour filtrer l'explorateur)</span></h2>
       <div class="bar-list" id="genresList"></div>
+    </div>
+  </section>
+
+  <!-- TAB 1B: LIBRARY (Subsonic-style visual browser) -->
+  <section id="tab-library" class="tab">
+    <div class="card">
+      <div class="subnav" id="libSubnav">
+        <button class="btn sm active" data-libview="albums">Albums</button>
+        <button class="btn sm" data-libview="artists">Artistes</button>
+        <button class="btn sm" data-libview="starred">Favoris ♥</button>
+        <button class="btn sm" data-libview="recent">Écoutés récemment</button>
+      </div>
+      <div id="libToolbar"></div>
+      <div id="libContent"></div>
+      <div class="pager" id="libPager" style="display:none"></div>
+      <div id="libDetail" style="display:none"></div>
     </div>
   </section>
 
@@ -772,6 +855,7 @@ $$('nav button').forEach(btn => btn.addEventListener('click', () => {
   $$('.tab').forEach(t => t.classList.remove('active'));
   $(`#tab-${btn.dataset.tab}`).classList.add('active');
   if (btn.dataset.tab === 'overview') drawScatter();
+  if (btn.dataset.tab === 'library' && !STATE.libLoaded) openLibraryView(STATE.libView || 'albums');
   if (btn.dataset.tab === 'explorer' && !$('#exBody').children.length) loadTracks();
   if (btn.dataset.tab === 'playlists') loadPlaylists();
 }));
@@ -1618,6 +1702,339 @@ async function initAll() {
     toast(e.message, true);
   }
 }
+
+// --- Library Visual Browser (Albums, Artists, Starred, Recent) ---
+STATE.libView = 'albums';
+STATE.libLoaded = false;
+STATE.libAlbumsPage = 1;
+STATE.libAlbumsSort = 'random';
+STATE.libAlbumsQ = '';
+STATE.libAlbumsGenre = '';
+STATE.libArtistsPage = 1;
+STATE.libArtistsQ = '';
+STATE.libArtistsLetter = '';
+STATE.libDetailTracks = [];
+
+$$('#libSubnav button').forEach(btn => btn.addEventListener('click', () => {
+  openLibraryView(btn.dataset.libview);
+}));
+
+function openLibraryView(view) {
+  STATE.libView = view;
+  STATE.libLoaded = true;
+  $$('#libSubnav button').forEach(b => b.classList.toggle('active', b.dataset.libview === view));
+  $('#libDetail').style.display = 'none';
+  $('#libToolbar').style.display = '';
+  $('#libContent').style.display = '';
+  if (view === 'albums') loadLibraryAlbums(1);
+  else if (view === 'artists') loadLibraryArtists(1);
+  else if (view === 'starred') loadLibraryStarred();
+  else if (view === 'recent') loadLibraryRecent();
+}
+
+function closeLibraryDetail() {
+  $('#libDetail').style.display = 'none';
+  $('#libToolbar').style.display = '';
+  $('#libContent').style.display = '';
+  if (STATE.libView === 'albums' || STATE.libView === 'artists') $('#libPager').style.display = '';
+}
+
+function albumCardHtml(a) {
+  const covUrl = `/api/cover?path=${encodeURIComponent(a.cover_path)}&size=300`;
+  const artEnc = encodeURIComponent(a.artist);
+  const albEnc = encodeURIComponent(a.album);
+  const yr = a.year ? `${a.year}` : '';
+  return `<div class="album-card" onclick="openAlbumDetail(decodeURIComponent('${artEnc}'), decodeURIComponent('${albEnc}'))">
+    <div class="album-cover">
+      <img src="${covUrl}" loading="lazy" alt="" onerror="this.remove()">
+      <button class="album-play-fab" title="Lire l'album" onclick="event.stopPropagation(); quickPlayAlbum(decodeURIComponent('${artEnc}'), decodeURIComponent('${albEnc}'))">▶</button>
+    </div>
+    <div class="album-info">
+      <div class="album-title" title="${esc(a.album)}">${a.starred ? '<span style="color:var(--rose)">♥</span> ' : ''}${esc(a.album)}</div>
+      <div class="album-artist" title="${esc(a.artist)}" onclick="event.stopPropagation(); openArtistDetail(decodeURIComponent('${artEnc}'))">${esc(a.artist)}</div>
+      <div class="album-meta"><span>${yr || esc(a.genre || '')}</span><span>${a.song_count} titre${a.song_count > 1 ? 's' : ''}</span></div>
+    </div>
+  </div>`;
+}
+
+async function quickPlayAlbum(artist, album) {
+  try {
+    const det = await api(`/api/album?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`);
+    if (det.tracks && det.tracks.length) {
+      playQueue(det.tracks, 0);
+      toast(`Lecture : ${det.artist} — ${det.album}`);
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+async function loadLibraryAlbums(page = 1) {
+  STATE.libAlbumsPage = page;
+  const genres = (STATE.overview && STATE.overview.genres) || [];
+  $('#libToolbar').innerHTML = `
+    <div class="filter-bar">
+      <input type="text" id="libAlbQ" value="${esc(STATE.libAlbumsQ)}" placeholder="Rechercher un album ou un artiste…">
+      <select id="libAlbGenre">
+        <option value="">Tous les genres</option>
+        ${genres.map(g => `<option value="${esc(g)}" ${g === STATE.libAlbumsGenre ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+      </select>
+      <select id="libAlbSort">
+        <option value="random" ${STATE.libAlbumsSort === 'random' ? 'selected' : ''}>Aléatoires (découverte)</option>
+        <option value="recent" ${STATE.libAlbumsSort === 'recent' ? 'selected' : ''}>Ajoutés récemment</option>
+        <option value="artist" ${STATE.libAlbumsSort === 'artist' ? 'selected' : ''}>Par artiste (A→Z)</option>
+        <option value="album" ${STATE.libAlbumsSort === 'album' ? 'selected' : ''}>Par album (A→Z)</option>
+        <option value="year_desc" ${STATE.libAlbumsSort === 'year_desc' ? 'selected' : ''}>Année (récent → ancien)</option>
+        <option value="year_asc" ${STATE.libAlbumsSort === 'year_asc' ? 'selected' : ''}>Année (ancien → récent)</option>
+      </select>
+      <button class="btn primary sm" id="libAlbGo">Filtrer</button>
+    </div>`;
+  const run = () => {
+    STATE.libAlbumsQ = $('#libAlbQ').value.trim();
+    STATE.libAlbumsGenre = $('#libAlbGenre').value;
+    STATE.libAlbumsSort = $('#libAlbSort').value;
+    loadLibraryAlbums(1);
+  };
+  $('#libAlbGo').addEventListener('click', run);
+  $('#libAlbSort').addEventListener('change', run);
+  $('#libAlbGenre').addEventListener('change', run);
+  $('#libAlbQ').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+
+  const qs = new URLSearchParams({
+    q: STATE.libAlbumsQ,
+    genre: STATE.libAlbumsGenre,
+    sort: STATE.libAlbumsSort,
+    page: String(page),
+    per_page: '48',
+  });
+  const data = await api(`/api/albums?${qs}`);
+  $('#libContent').innerHTML = data.albums.length
+    ? `<div class="album-grid">${data.albums.map(albumCardHtml).join('')}</div>`
+    : '<div style="color:var(--muted);padding:30px;text-align:center">Aucun album trouvé.</div>';
+  const pager = $('#libPager');
+  pager.style.display = 'flex';
+  pager.innerHTML = `
+    <span style="color:var(--muted);font-size:0.84rem">${data.total.toLocaleString('fr-FR')} albums — page ${data.page}/${data.pages}</span>
+    <div style="display:flex;gap:6px">
+      <button class="btn sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadLibraryAlbums(${data.page - 1})">← Précédent</button>
+      <button class="btn sm" ${data.page >= data.pages ? 'disabled' : ''} onclick="loadLibraryAlbums(${data.page + 1})">Suivant →</button>
+    </div>`;
+}
+
+async function loadLibraryArtists(page = 1) {
+  STATE.libArtistsPage = page;
+  const letters = ['', '#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
+  $('#libToolbar').innerHTML = `
+    <div class="filter-bar">
+      <input type="text" id="libArQ" value="${esc(STATE.libArtistsQ)}" placeholder="Rechercher un artiste…">
+      <button class="btn primary sm" id="libArGo">Rechercher</button>
+    </div>
+    <div class="alpha-bar">
+      ${letters.map(l => `<button class="btn sm ${STATE.libArtistsLetter === l ? 'active' : ''}" onclick="STATE.libArtistsLetter='${l}';loadLibraryArtists(1)">${l || 'Tous'}</button>`).join('')}
+    </div>`;
+  const run = () => { STATE.libArtistsQ = $('#libArQ').value.trim(); loadLibraryArtists(1); };
+  $('#libArGo').addEventListener('click', run);
+  $('#libArQ').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+
+  const qs = new URLSearchParams({
+    q: STATE.libArtistsQ,
+    letter: STATE.libArtistsLetter,
+    page: String(page),
+    per_page: '60',
+  });
+  const data = await api(`/api/artists?${qs}`);
+  $('#libContent').innerHTML = data.artists.length
+    ? `<div class="artist-grid">${data.artists.map(a => {
+        const covUrl = `/api/cover?path=${encodeURIComponent(a.cover_path)}&size=120`;
+        const artEnc = encodeURIComponent(a.artist);
+        return `<div class="artist-card" onclick="openArtistDetail(decodeURIComponent('${artEnc}'))">
+          <div class="artist-thumb"><img src="${covUrl}" loading="lazy" alt="" onerror="this.remove()"></div>
+          <div style="min-width:0">
+            <div class="album-title">${a.starred ? '<span style="color:var(--rose)">♥</span> ' : ''}${esc(a.artist)}</div>
+            <div style="font-size:0.78rem;color:var(--muted)">${a.album_count} album${a.album_count > 1 ? 's' : ''} • ${a.track_count} titres</div>
+          </div>
+        </div>`;
+      }).join('')}</div>`
+    : '<div style="color:var(--muted);padding:30px;text-align:center">Aucun artiste trouvé.</div>';
+  const pager = $('#libPager');
+  pager.style.display = 'flex';
+  pager.innerHTML = `
+    <span style="color:var(--muted);font-size:0.84rem">${data.total.toLocaleString('fr-FR')} artistes — page ${data.page}/${data.pages}</span>
+    <div style="display:flex;gap:6px">
+      <button class="btn sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadLibraryArtists(${data.page - 1})">← Précédent</button>
+      <button class="btn sm" ${data.page >= data.pages ? 'disabled' : ''} onclick="loadLibraryArtists(${data.page + 1})">Suivant →</button>
+    </div>`;
+}
+
+async function openAlbumDetail(artist, album) {
+  const det = await api(`/api/album?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`);
+  STATE.libDetailTracks = det.tracks || [];
+  $('#libToolbar').style.display = 'none';
+  $('#libContent').style.display = 'none';
+  $('#libPager').style.display = 'none';
+  const box = $('#libDetail');
+  box.style.display = '';
+  const covUrl = `/api/cover?path=${encodeURIComponent(det.cover_path)}&size=400`;
+  const artEnc = encodeURIComponent(det.artist);
+  const alKey = `${det.artist}\x1f${det.album}`;
+  const rows = det.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
+    <td><span class="row-actions">
+      <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})" title="Écouter">▶</button>
+      <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])" title="Ajouter à la file">+</button>
+    </span></td>
+    <td class="num">${t.track_num || (i + 1)}</td>
+    <td>${esc(t.title)} ${(t.playlists && t.playlists.length) ? `<span class="pl-star" title="Dans : ${esc(t.playlists.join(', '))}">★</span>` : ''}</td>
+    <td>${STATE.user ? `<button class="heart-btn ${t.starred ? 'on' : ''}" onclick="toggleStar('track', decodeURIComponent('${encodeURIComponent(t.path)}'), this)" title="Favori">♥</button>` : ''}</td>
+    <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
+    <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode === 'major' ? 'maj' : 'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
+    <td class="num">${t.analyzed ? t.energy.toFixed(2) : '-'}</td>
+    <td class="num">${fmtDur(t.duration)}</td>
+    <td><button class="btn sm" onclick="openSimilarModal(decodeURIComponent('${encodeURIComponent(t.path)}'))">Radio</button></td>
+  </tr>`).join('');
+  box.innerHTML = `
+    <div style="margin-bottom:12px"><button class="btn sm" onclick="closeLibraryDetail()">← Retour</button></div>
+    <div class="detail-hero">
+      <div class="detail-cover"><img src="${covUrl}" alt="" onerror="this.remove()"></div>
+      <div style="flex:1;min-width:220px">
+        <h2 style="margin:0 0 4px 0;font-size:1.35rem">${esc(det.album)}</h2>
+        <div style="font-size:0.95rem;margin-bottom:8px">
+          <a href="#" style="color:var(--accent);text-decoration:none;font-weight:600" onclick="event.preventDefault(); openArtistDetail(decodeURIComponent('${artEnc}'))">${esc(det.artist)}</a>
+          ${det.year ? ` • ${det.year}` : ''}${det.genre ? ` • ${esc(det.genre)}` : ''}
+        </div>
+        <div style="font-size:0.84rem;color:var(--muted);margin-bottom:12px">
+          ${det.song_count} titres • ${fmtDur(det.total_duration)} • ${fmtMB(det.total_size)}
+          ${det.avg_bpm ? ` • moy. ${det.avg_bpm} BPM • énergie ${det.avg_energy}` : ''}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn primary sm" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Lire l'album</button>
+          <button class="btn sm" onclick="STATE.libDetailTracks.forEach(t => addToQueue(t))">+ Ajouter à la file</button>
+          ${STATE.user ? `<button class="btn sm" id="albStarBtn" onclick="toggleStar('album', decodeURIComponent('${encodeURIComponent(alKey)}'), this, true)">${det.starred ? '♥ Dans mes favoris' : '♡ Ajouter aux favoris'}</button>` : ''}
+        </div>
+      </div>
+    </div>
+    <div class="scroll-x"><table>
+      <thead><tr><th></th><th class="num">#</th><th>Titre</th><th></th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
+  highlightPlayingRows();
+}
+
+async function openArtistDetail(artist) {
+  const det = await api(`/api/artist?artist=${encodeURIComponent(artist)}`);
+  $('#libToolbar').style.display = 'none';
+  $('#libContent').style.display = 'none';
+  $('#libPager').style.display = 'none';
+  const box = $('#libDetail');
+  box.style.display = '';
+  const covUrl = `/api/cover?path=${encodeURIComponent(det.cover_path)}&size=300`;
+  const artEnc = encodeURIComponent(det.artist);
+  box.innerHTML = `
+    <div style="margin-bottom:12px"><button class="btn sm" onclick="closeLibraryDetail()">← Retour</button></div>
+    <div class="detail-hero">
+      <div class="detail-cover" style="width:130px;height:130px;border-radius:50%"><img src="${covUrl}" alt="" onerror="this.remove()"></div>
+      <div style="flex:1;min-width:220px">
+        <h2 style="margin:0 0 6px 0;font-size:1.4rem">${esc(det.artist)}</h2>
+        <div style="font-size:0.86rem;color:var(--muted);margin-bottom:12px">${det.album_count} album${det.album_count > 1 ? 's' : ''} • ${det.track_count} titres</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn primary sm" onclick="launchArtistRadio(decodeURIComponent('${artEnc}'))">Radio acoustique autour de cet artiste</button>
+          ${STATE.user ? `<button class="btn sm" onclick="toggleStar('artist', decodeURIComponent('${artEnc}'), this, true)">${det.starred ? '♥ Artiste favori' : '♡ Ajouter aux favoris'}</button>` : ''}
+        </div>
+      </div>
+    </div>
+    <div class="album-grid">${det.albums.map(albumCardHtml).join('')}</div>`;
+}
+
+function launchArtistRadio(artist) {
+  $('#gMode').value = 'similar';
+  updateGenFields();
+  $('#gSeedType').value = 'artist';
+  updateGenFields();
+  $('#gSeedQuery').value = artist;
+  $$('nav button').find(b => b.dataset.tab === 'generator').click();
+}
+
+async function toggleStar(itemType, itemKey, btnEl, isTextBtn = false) {
+  const isOn = isTextBtn ? btnEl.textContent.startsWith('♥') : btnEl.classList.contains('on');
+  try {
+    if (isOn) {
+      await api(`/api/star?item_type=${encodeURIComponent(itemType)}&item_key=${encodeURIComponent(itemKey)}`, { method: 'DELETE' });
+      if (isTextBtn) btnEl.textContent = '♡ Ajouter aux favoris';
+      else btnEl.classList.remove('on');
+    } else {
+      await api('/api/star', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ item_type: itemType, item_key: itemKey }),
+      });
+      if (isTextBtn) btnEl.textContent = itemType === 'artist' ? '♥ Artiste favori' : '♥ Dans mes favoris';
+      else btnEl.classList.add('on');
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+async function loadLibraryStarred() {
+  $('#libToolbar').innerHTML = '';
+  $('#libPager').style.display = 'none';
+  if (!STATE.user) {
+    $('#libContent').innerHTML = '<div style="color:var(--muted);padding:30px;text-align:center">Les favoris personnels sont activés dès qu’un compte utilisateur est créé (<code>smartpl user add ...</code>).</div>';
+    return;
+  }
+  const data = await api('/api/starred');
+  STATE.libDetailTracks = data.tracks || [];
+  let html = '';
+  if (data.albums && data.albums.length) {
+    html += `<h3 style="margin:6px 0 10px 0">Albums favoris (${data.albums.length})</h3><div class="album-grid" style="margin-bottom:18px">${data.albums.map(albumCardHtml).join('')}</div>`;
+  }
+  if (data.tracks && data.tracks.length) {
+    const rows = data.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
+      <td><span class="row-actions">
+        <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})">▶</button>
+        <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])">+</button>
+      </span></td>
+      <td><b>${esc(t.artist)}</b></td>
+      <td>${esc(t.title)}</td>
+      <td style="color:var(--muted)">${esc(t.album)}</td>
+      <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
+      <td class="num">${fmtDur(t.duration)}</td>
+      <td><button class="heart-btn on" onclick="toggleStar('track', decodeURIComponent('${encodeURIComponent(t.path)}'), this)">♥</button></td>
+    </tr>`).join('');
+    html += `<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 10px 0">
+      <h3 style="margin:0">Titres favoris (${data.tracks.length})</h3>
+      <button class="btn sm primary" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Tout écouter</button>
+    </div>
+    <div class="scroll-x"><table><thead><tr><th></th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  $('#libContent').innerHTML = html || '<div style="color:var(--muted);padding:30px;text-align:center">Aucun favori pour le moment (cliquez sur ♥ sur un titre ou un album, ou mettez une étoile dans DSub).</div>';
+  highlightPlayingRows();
+}
+
+async function loadLibraryRecent() {
+  $('#libToolbar').innerHTML = '';
+  $('#libPager').style.display = 'none';
+  const data = await api('/api/recent?limit=80');
+  STATE.libDetailTracks = data.tracks || [];
+  if (!STATE.libDetailTracks.length) {
+    $('#libContent').innerHTML = '<div style="color:var(--muted);padding:30px;text-align:center">Aucune écoute enregistrée pour le moment.</div>';
+    return;
+  }
+  const rows = STATE.libDetailTracks.map((t, i) => `<tr data-path="${esc(t.path)}">
+    <td><span class="row-actions">
+      <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})">▶</button>
+      <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])">+</button>
+    </span></td>
+    <td><b>${esc(t.artist)}</b></td>
+    <td>${esc(t.title)}</td>
+    <td style="color:var(--muted)">${esc(t.album)}</td>
+    <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
+    <td class="num">${fmtDur(t.duration)}</td>
+    <td style="font-size:0.8rem;color:var(--muted)">${t.played_at ? new Date(t.played_at * 1000).toLocaleString('fr-FR') : ''}</td>
+  </tr>`).join('');
+  $('#libContent').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 style="margin:0">Écoutés récemment (${STATE.libDetailTracks.length})</h3>
+      <button class="btn sm primary" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Réécouter</button>
+    </div>
+    <div class="scroll-x"><table><thead><tr><th></th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th><th>Écouté le</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  highlightPlayingRows();
+}
+
 initAll();
 </script>
 </body>

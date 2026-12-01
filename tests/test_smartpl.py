@@ -400,6 +400,24 @@ def main() -> None:
             # Solo mode auth check: no users yet => auth_required is False
             me_solo = json.loads(urllib.request.urlopen(f"{base_url}/api/auth/me").read().decode("utf-8"))
             assert me_solo["auth_required"] is False and me_solo["authenticated"] is True
+
+            # Library visual browser APIs (/api/albums, /api/album, /api/artists, /api/artist)
+            albs_res = json.loads(urllib.request.urlopen(f"{base_url}/api/albums?sort=artist").read().decode("utf-8"))
+            assert albs_res["total"] == 7 and len(albs_res["albums"]) == 7, albs_res
+            alb_det = json.loads(
+                urllib.request.urlopen(
+                    f"{base_url}/api/album?artist={urllib.request.quote('Noir Désir')}&album=Tostaky"
+                ).read().decode("utf-8")
+            )
+            assert alb_det["song_count"] == 2 and len(alb_det["tracks"]) == 2
+            ars_res = json.loads(urllib.request.urlopen(f"{base_url}/api/artists?letter=N").read().decode("utf-8"))
+            assert ars_res["total"] == 1 and ars_res["artists"][0]["artist"] == "Noir Désir"
+            ar_det = json.loads(
+                urllib.request.urlopen(
+                    f"{base_url}/api/artist?artist={urllib.request.quote('Noir Désir')}"
+                ).read().decode("utf-8")
+            )
+            assert ar_det["album_count"] == 1 and ar_det["track_count"] == 2
         finally:
             srv.shutdown()
             srv.server_close()
