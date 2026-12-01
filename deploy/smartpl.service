@@ -1,0 +1,17 @@
+[Unit]
+Description=smart-playlist — Serveur web et API Subsonic/DSub
+After=network.target
+
+[Service]
+Type=simple
+User=Pat
+Group=Pat
+WorkingDirectory=/home/Pat/smart-playlist
+Environment=HOME=/home/Pat
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/Pat/opt/python/bin/python3 /home/Pat/smart-playlist/smartpl web --host 127.0.0.1 --port 8765 --no-open
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
