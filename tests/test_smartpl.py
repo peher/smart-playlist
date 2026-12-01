@@ -558,6 +558,18 @@ def main() -> None:
             rec_bob = json.loads(op_bob.open(f"{burl}/api/recent").read().decode("utf-8"))
             assert len(rec_alice["tracks"]) == 1 and len(rec_bob["tracks"]) == 0
 
+            # Now playing visible across users (Bob sees Alice listening via Web)
+            np_bob = json.loads(op_bob.open(f"{burl}/api/now-playing").read().decode("utf-8"))
+            assert any(e["username"] == "alice" and e["client"] == "Web" and e["track"]["path"] == gm_path for e in np_bob["entries"]), np_bob
+            op_alice.open(urllib.request.Request(
+                f"{burl}/api/now-playing/stop",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ))
+            np_bob_after = json.loads(op_bob.open(f"{burl}/api/now-playing").read().decode("utf-8"))
+            assert not any(e["username"] == "alice" for e in np_bob_after["entries"])
+
             # Logout invalidates session
             op_bob.open(urllib.request.Request(f"{burl}/api/auth/logout", method="POST"))
             try:

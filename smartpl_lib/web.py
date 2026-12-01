@@ -1328,6 +1328,25 @@ def create_server(
                     self._send_json(200, det)
                     return
 
+                if path == "/api/now-playing":
+                    entries_out = []
+                    for item in subsonic.catalog.snapshot_now_playing():
+                        trow = conn.execute("SELECT * FROM tracks WHERE path = ?", (item["track_path"],)).fetchone()
+                        if not trow:
+                            continue
+                        entries_out.append(
+                            {
+                                "username": item["username"],
+                                "display_name": item["display_name"],
+                                "client": item["client"],
+                                "started_at": item["started_at"],
+                                "seconds_ago": item["seconds_ago"],
+                                "track": _track_to_dict(_row_to_track(trow)),
+                            }
+                        )
+                    self._send_json(200, {"entries": entries_out})
+                    return
+
                 if path == "/api/recent":
                     lim = min(200, max(5, int(qs.get("limit", ["50"])[0] or 50)))
                     recent = get_recent_plays(conn, user_id=user.id if user else None, limit=lim)
@@ -1616,16 +1635,23 @@ def create_server(
                     self._send_json(200, {"starred": True, "item_type": item_type, "item_key": item_key})
                     return
 
+                if path == "/api/now-playing/stop":
+                    subsonic.catalog.clear_now_playing(user.id if user else 0)
+                    self._send_json(200, {"ok": True})
+                    return
+
                 if path == "/api/play":
                     track_path = str(body.get("path") or "").strip()
                     if not track_path:
                         self._send_json(400, {"error": "Paramètre path requis."})
                         return
-                    row = conn.execute("SELECT path FROM tracks WHERE path = ?", (track_path,)).fetchone()
+                    row = conn.execute("SELECT * FROM tracks WHERE path = ?", (track_path,)).fetchone()
                     if not row:
                         self._send_json(404, {"error": "Titre introuvable."})
                         return
+                    tr_obj = _row_to_track(row)
                     record_play(conn, track_path, user_id=user.id if user else None)
+                    subsonic.catalog.record_now_playing(user, tr_obj, client="Web")
                     self._send_json(200, {"ok": True})
                     return
 

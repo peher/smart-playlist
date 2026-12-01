@@ -287,13 +287,43 @@ class SubsonicCatalog:
         self.album_tracks = alb_trs
         self._version_sig = sig
 
-    def record_now_playing(self, user: User, track: Track) -> None:
+    def record_now_playing(self, user: Optional[User], track: Track, client: str = "DSub") -> None:
+        uid = user.id if user is not None else 0
+        uname = user.username if user is not None else "local"
+        dname = (user.display_name or user.username) if user is not None else "Local"
         with self._lock:
-            self.now_playing[user.id] = {
-                "username": user.username,
+            self.now_playing[uid] = {
+                "user_id": uid,
+                "username": uname,
+                "display_name": dname,
+                "client": (client or "Web")[:32],
                 "track_path": track.path,
+                "duration": float(track.duration or 0.0),
                 "started_at": time.time(),
             }
+
+    def clear_now_playing(self, user_id: int) -> None:
+        with self._lock:
+            self.now_playing.pop(int(user_id), None)
+
+    def snapshot_now_playing(self) -> List[Dict[str, Any]]:
+        now = time.time()
+        active: List[Dict[str, Any]] = []
+        expired: List[int] = []
+        with self._lock:
+            for uid, item in self.now_playing.items():
+                age = now - float(item["started_at"])
+                max_age = min(1800.0, max(300.0, float(item.get("duration") or 0.0) + 90.0))
+                if age > max_age:
+                    expired.append(uid)
+                else:
+                    copy_it = dict(item)
+                    copy_it["seconds_ago"] = max(0, int(age))
+                    active.append(copy_it)
+            for uid in expired:
+                self.now_playing.pop(uid, None)
+        active.sort(key=lambda x: x["started_at"], reverse=True)
+        return active
 
 
 def _find_folder_cover(mp3_path: str) -> Optional[Tuple[str, bytes]]:
@@ -600,7 +630,8 @@ class SubsonicDispatcher:
                 return format_subsonic_error(70, "Fichier audio introuvable.", fmt=fmt, callback=cb)
             row = conn.execute("SELECT * FROM tracks WHERE path = ?", (path,)).fetchone()
             if row and act == "stream":
-                self.catalog.record_now_playing(user, _row_to_track(row))
+                client_name = self._p(params, "c", "DSub").strip() or "DSub"
+                self.catalog.record_now_playing(user, _row_to_track(row), client=client_name)
             fname = os.path.basename(path) if act == "download" else None
             stream_file_cb(path, act == "download", fname)
             return None
@@ -1228,26 +1259,22 @@ class SubsonicDispatcher:
                 else:
                     row = conn.execute("SELECT * FROM tracks WHERE path = ?", (path,)).fetchone()
                     if row:
-                        self.catalog.record_now_playing(user, _row_to_track(row))
+                        client_name = self._p(params, "c", "DSub").strip() or "DSub"
+                        self.catalog.record_now_playing(user, _row_to_track(row), client=client_name)
             return format_subsonic_response({}, fmt=fmt, callback=cb)
 
         if act == "getNowPlaying":
-            now = time.time()
             entries = []
             starred_t = get_starred_keys(conn, user.id, "track")
-            with self.catalog._lock:
-                snapshot = list(self.catalog.now_playing.values())
-            for item in snapshot:
-                age_min = int((now - item["started_at"]) // 60)
-                if age_min > 30:
-                    continue
+            for item in self.catalog.snapshot_now_playing():
                 row = conn.execute("SELECT * FROM tracks WHERE path = ?", (item["track_path"],)).fetchone()
                 if not row:
                     continue
                 obj = self._song_obj(_row_to_track(row), starred_t)
                 obj["username"] = item["username"]
-                obj["minutesAgo"] = age_min
+                obj["minutesAgo"] = int(item["seconds_ago"] // 60)
                 obj["playerId"] = 1
+                obj["playerName"] = item.get("client") or "Web"
                 entries.append(obj)
             return format_subsonic_response({"nowPlaying": {"entry": entries}}, fmt=fmt, callback=cb)
 

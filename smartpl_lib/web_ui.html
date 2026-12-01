@@ -281,6 +281,36 @@ tr:hover td { background: var(--surface2); }
 .heart-btn { cursor: pointer; background: transparent; border: none; font-size: 1rem; color: var(--muted); padding: 2px 5px; }
 .heart-btn.on { color: var(--rose); }
 .heart-btn:hover { color: var(--rose); }
+.np-pill {
+  display: none; align-items: center; gap: 6px; cursor: pointer;
+  background: color-mix(in srgb, var(--green) 16%, var(--surface2));
+  border: 1px solid color-mix(in srgb, var(--green) 45%, var(--border));
+  color: var(--text); padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+}
+.np-pill.open { display: inline-flex; }
+.np-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); flex-shrink: 0; }
+.np-banner {
+  display: none; margin-bottom: 14px; padding: 10px 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.np-banner.open { display: block; }
+.np-banner-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 0.82rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+.np-list { display: flex; gap: 10px; flex-wrap: wrap; }
+.np-item {
+  display: flex; align-items: center; gap: 10px; min-width: 240px; max-width: 360px; flex: 1 1 260px;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
+}
+.np-cov {
+  width: 42px; height: 42px; border-radius: 7px; background: var(--bg); border: 1px solid var(--border);
+  overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--muted);
+}
+.np-cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.np-info { min-width: 0; flex: 1; }
+.np-who { font-size: 0.76rem; color: var(--green); font-weight: 700; display: flex; align-items: center; gap: 5px; }
+.np-who .np-cli { color: var(--muted); font-weight: 500; }
+.np-track { font-size: 0.84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-sub { font-size: 0.76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 720px) {
   header { padding: 8px 12px; gap: 8px; }
   main { padding: 12px 10px 120px 10px; }
@@ -322,6 +352,7 @@ tr:hover td { background: var(--surface2); }
     <button data-tab="generator">Générateur</button>
   </nav>
   <div class="header-right">
+    <button class="np-pill" id="npPill" title="Voir qui écoute quoi en ce moment"><span class="np-dot"></span><span id="npPillTxt">En écoute</span></button>
     <span class="pill" id="statusPill">Chargement…</span>
     <div class="user-area" id="userArea">
       <span class="pill" id="userPill"></span>
@@ -335,6 +366,13 @@ tr:hover td { background: var(--surface2); }
 </header>
 
 <main>
+  <div class="np-banner" id="npBanner">
+    <div class="np-banner-head">
+      <span style="display:flex;align-items:center;gap:6px"><span class="np-dot"></span> En cours d'écoute</span>
+      <button class="btn sm" id="npHideBtn" title="Masquer la barre">Masquer</button>
+    </div>
+    <div class="np-list" id="npList"></div>
+  </div>
   <!-- TAB 1: OVERVIEW -->
   <section id="tab-overview" class="tab active">
     <div class="kpi-grid" id="kpiGrid"></div>
@@ -643,6 +681,7 @@ tr:hover td { background: var(--surface2); }
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const encArg = s => encodeURIComponent(String(s ?? '')).replace(/'/g, '%27').replace(/"/g, '%22');
 const fmtDur = sec => {
   const s = Math.max(0, Math.round(sec || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -812,7 +851,7 @@ function startCurrentTrack() {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ path: t.path }),
-  }).catch(() => {});
+  }).then(() => loadNowPlaying()).catch(() => {});
   audioEl.play().catch(() => {});
   highlightPlayingRows();
 }
@@ -854,6 +893,9 @@ $('#plCloseBtn').addEventListener('click', () => {
   STATE.queueIdx = -1;
   $('#playerBar').classList.remove('open');
   highlightPlayingRows();
+  fetch('/api/now-playing/stop', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}',
+  }).then(() => loadNowPlaying()).catch(() => {});
 });
 
 // Navigation & Theme
@@ -1270,7 +1312,7 @@ async function loadTracks() {
       <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
       <td>${t.analyzed ? `<span class="ener-meter"><span class="ener-bg"><span class="ener-fg" style="width:${(t.energy*100).toFixed(0)}%"></span></span>${t.energy.toFixed(2)}</span>` : '<span style="color:var(--muted)">-</span>'}</td>
       <td class="num">${fmtDur(t.duration)}</td>
-      <td>${t.analyzed ? `<button class="btn sm" onclick="openSimilarModal(${JSON.stringify(t.path)})" title="Afficher les morceaux acoustiquement les plus proches">Similaires</button>` : ''}</td>
+      <td>${t.analyzed ? `<button class="btn sm" onclick="openSimilarModal(STATE.exTracks[${i}].path)" title="Afficher les morceaux acoustiquement les plus proches">Similaires</button>` : ''}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
   highlightPlayingRows();
@@ -1589,6 +1631,7 @@ $('#loginForm').addEventListener('submit', async ev => {
     hideLoginOverlay();
     renderAuthHeader();
     await loadAppData();
+    startNowPlayingPolling();
   } catch (e) {
     $('#loginErr').textContent = e.message;
   }
@@ -1783,8 +1826,8 @@ function closeLibraryDetail() {
 
 function albumCardHtml(a) {
   const covUrl = `/api/cover?path=${encodeURIComponent(a.cover_path)}&size=300`;
-  const artEnc = encodeURIComponent(a.artist);
-  const albEnc = encodeURIComponent(a.album);
+  const artEnc = encArg(a.artist);
+  const albEnc = encArg(a.album);
   const yr = a.year ? `${a.year}` : '';
   return `<div class="album-card" onclick="openAlbumDetail(decodeURIComponent('${artEnc}'), decodeURIComponent('${albEnc}'))">
     <div class="album-cover">
@@ -1886,7 +1929,7 @@ async function loadLibraryArtists(page = 1) {
   $('#libContent').innerHTML = data.artists.length
     ? `<div class="artist-grid">${data.artists.map(a => {
         const covUrl = `/api/cover?path=${encodeURIComponent(a.cover_path)}&size=120`;
-        const artEnc = encodeURIComponent(a.artist);
+        const artEnc = encArg(a.artist);
         return `<div class="artist-card" onclick="openArtistDetail(decodeURIComponent('${artEnc}'))">
           <div class="artist-thumb"><img src="${covUrl}" loading="lazy" alt="" onerror="this.remove()"></div>
           <div style="min-width:0">
@@ -1915,8 +1958,8 @@ async function openAlbumDetail(artist, album) {
   const box = $('#libDetail');
   box.style.display = '';
   const covUrl = `/api/cover?path=${encodeURIComponent(det.cover_path)}&size=400`;
-  const artEnc = encodeURIComponent(det.artist);
-  const alKey = `${det.artist}\x1f${det.album}`;
+  const artEnc = encArg(det.artist);
+  const alKeyEnc = encArg(`${det.artist}\x1f${det.album}`);
   const rows = det.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})" title="Écouter">▶</button>
@@ -1924,12 +1967,12 @@ async function openAlbumDetail(artist, album) {
     </span></td>
     <td class="num">${t.track_num || (i + 1)}</td>
     <td>${esc(t.title)} ${(t.playlists && t.playlists.length) ? `<span class="pl-star" title="Dans : ${esc(t.playlists.join(', '))}">★</span>` : ''}</td>
-    <td>${STATE.user ? `<button class="heart-btn ${t.starred ? 'on' : ''}" onclick="toggleStar('track', decodeURIComponent('${encodeURIComponent(t.path)}'), this)" title="Favori">♥</button>` : ''}</td>
+    <td>${STATE.user ? `<button class="heart-btn ${t.starred ? 'on' : ''}" onclick="toggleStar('track', STATE.libDetailTracks[${i}].path, this)" title="Favori">♥</button>` : ''}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode === 'major' ? 'maj' : 'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
     <td class="num">${t.analyzed ? t.energy.toFixed(2) : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
-    <td><button class="btn sm" onclick="openSimilarModal(decodeURIComponent('${encodeURIComponent(t.path)}'))">Radio</button></td>
+    <td><button class="btn sm" onclick="openSimilarModal(STATE.libDetailTracks[${i}].path)" title="Afficher les morceaux acoustiquement les plus proches">Similaires</button></td>
   </tr>`).join('');
   box.innerHTML = `
     <div style="margin-bottom:12px"><button class="btn sm" onclick="closeLibraryDetail()">← Retour</button></div>
@@ -1948,7 +1991,7 @@ async function openAlbumDetail(artist, album) {
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary sm" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Lire l'album</button>
           <button class="btn sm" onclick="STATE.libDetailTracks.forEach(t => addToQueue(t))">+ Ajouter à la file</button>
-          ${STATE.user ? `<button class="btn sm" id="albStarBtn" onclick="toggleStar('album', decodeURIComponent('${encodeURIComponent(alKey)}'), this, true)">${det.starred ? '♥ Dans mes favoris' : '♡ Ajouter aux favoris'}</button>` : ''}
+          ${STATE.user ? `<button class="btn sm" id="albStarBtn" onclick="toggleStar('album', decodeURIComponent('${alKeyEnc}'), this, true)">${det.starred ? '♥ Dans mes favoris' : '♡ Ajouter aux favoris'}</button>` : ''}
         </div>
       </div>
     </div>
@@ -1967,7 +2010,7 @@ async function openArtistDetail(artist) {
   const box = $('#libDetail');
   box.style.display = '';
   const covUrl = `/api/cover?path=${encodeURIComponent(det.cover_path)}&size=300`;
-  const artEnc = encodeURIComponent(det.artist);
+  const artEnc = encArg(det.artist);
   box.innerHTML = `
     <div style="margin-bottom:12px"><button class="btn sm" onclick="closeLibraryDetail()">← Retour</button></div>
     <div class="detail-hero">
@@ -2035,7 +2078,7 @@ async function loadLibraryStarred() {
       <td style="color:var(--muted)">${esc(t.album)}</td>
       <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
       <td class="num">${fmtDur(t.duration)}</td>
-      <td><button class="heart-btn on" onclick="toggleStar('track', decodeURIComponent('${encodeURIComponent(t.path)}'), this)">♥</button></td>
+      <td><button class="heart-btn on" onclick="toggleStar('track', STATE.libDetailTracks[${i}].path, this)">♥</button></td>
     </tr>`).join('');
     html += `<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 10px 0">
       <h3 style="margin:0">Titres favoris (${data.tracks.length})</h3>
@@ -2077,7 +2120,70 @@ async function loadLibraryRecent() {
   highlightPlayingRows();
 }
 
-initAll();
+STATE.nowPlaying = [];
+STATE.npBannerHidden = false;
+let _npTimer = null;
+
+function fmtAgo(sec) {
+  if (!sec || sec < 45) return "à l'instant";
+  const m = Math.round(sec / 60);
+  return m <= 1 ? 'il y a 1 min' : `il y a ${m} min`;
+}
+
+async function loadNowPlaying() {
+  if (STATE.authRequired && !STATE.user) return;
+  try {
+    const data = await api('/api/now-playing');
+    const entries = data.entries || [];
+    STATE.nowPlaying = entries;
+    const pill = $('#npPill');
+    const banner = $('#npBanner');
+    if (!entries.length) {
+      pill.classList.remove('open');
+      banner.classList.remove('open');
+      return;
+    }
+    pill.classList.add('open');
+    $('#npPillTxt').textContent = `${entries.length} en écoute`;
+    if (!STATE.npBannerHidden) banner.classList.add('open');
+    $('#npList').innerHTML = entries.map((e, i) => {
+      const t = e.track;
+      const covUrl = `/api/cover?path=${encodeURIComponent(t.path)}&size=120`;
+      const who = e.display_name || e.username;
+      return `<div class="np-item">
+        <div class="np-cov"><img src="${covUrl}" alt="" onerror="this.remove()"></div>
+        <div class="np-info">
+          <div class="np-who"><span>${esc(who)}</span> <span class="np-cli">• ${esc(e.client || 'Web')} • ${fmtAgo(e.seconds_ago)}</span></div>
+          <div class="np-track" title="${esc(t.title)}">${esc(t.title)}</div>
+          <div class="np-sub" title="${esc(t.artist)} — ${esc(t.album)}">${esc(t.artist)}${t.album ? ' — ' + esc(t.album) : ''}</div>
+        </div>
+        <button class="btn sm play-btn" onclick="playQueue([STATE.nowPlaying[${i}].track], 0)" title="Écouter ce morceau">▶</button>
+      </div>`;
+    }).join('');
+  } catch {}
+}
+
+$('#npPill').addEventListener('click', () => {
+  STATE.npBannerHidden = false;
+  if (STATE.nowPlaying.length) {
+    $('#npBanner').classList.add('open');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+});
+$('#npHideBtn').addEventListener('click', () => {
+  STATE.npBannerHidden = true;
+  $('#npBanner').classList.remove('open');
+});
+
+function startNowPlayingPolling() {
+  loadNowPlaying();
+  if (_npTimer) clearInterval(_npTimer);
+  _npTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') loadNowPlaying();
+  }, 15000);
+}
+
+initAll().then(() => startNowPlayingPolling());
 </script>
 </body>
 </html>
