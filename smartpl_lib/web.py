@@ -77,6 +77,19 @@ from .subsonic import (
 )
 
 UI_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_ui.html")
+FAVICON_SVG = (
+    b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
+    b"<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>"
+    b"<stop offset='0%' stop-color='#58a6ff'/><stop offset='100%' stop-color='#a371f7'/>"
+    b"</linearGradient></defs>"
+    b"<rect width='64' height='64' rx='16' fill='#0d1117'/>"
+    b"<circle cx='32' cy='32' r='24' fill='none' stroke='url(#g)' stroke-width='3.5' opacity='0.35'/>"
+    b"<circle cx='32' cy='32' r='18' fill='none' stroke='url(#g)' stroke-width='2' opacity='0.22'/>"
+    b"<path d='M26 42V21l20-4v19' fill='none' stroke='url(#g)' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/>"
+    b"<circle cx='21.5' cy='43' r='5.5' fill='url(#g)'/>"
+    b"<circle cx='41.5' cy='38' r='5.5' fill='url(#g)'/>"
+    b"</svg>"
+)
 
 _SORT_COLUMNS = {
     "artist": "artist",
@@ -1241,6 +1254,10 @@ def create_server(
 
             if path.startswith("/rest/"):
                 self._handle_subsonic(path, qs, is_post=False)
+                return
+
+            if path == "/favicon.ico":
+                self._send_bytes(200, "image/svg+xml", FAVICON_SVG, {"Cache-Control": "public, max-age=86400"})
                 return
 
             if path in ("/", "/index.html"):
