@@ -212,10 +212,12 @@ def create_user(
     password: str,
     role: str = "user",
     display_name: str = "",
+    allow_short_password: bool = False,
 ) -> User:
     clean_u = validate_username(username)
-    if len(password or "") < 4:
-        raise ValueError("Le mot de passe doit contenir au moins 4 caractères.")
+    min_len = 1 if allow_short_password else 4
+    if len(password or "") < min_len:
+        raise ValueError(f"Le mot de passe doit contenir au moins {min_len} caractères.")
     clean_role = (role or "user").strip().lower()
     if clean_role not in ("admin", "user"):
         raise ValueError("Rôle invalide (valeurs acceptées : admin, user).")

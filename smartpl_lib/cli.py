@@ -49,6 +49,7 @@ from .engine import (
     search_tracks,
 )
 from .m3u import ImportReport, import_m3u_path, write_m3u8
+from .subsonic_migrate import migrate_from_subsonic_mysql
 from .web import serve_web
 
 USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
@@ -1289,6 +1290,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_udel = usr_sub.add_parser("delete", help="Supprimer définitivement un compte utilisateur")
     p_udel.add_argument("username", help="Identifiant de l'utilisateur")
 
+    p_mig = sub.add_parser("migrate-subsonic", help="Migrer utilisateurs, favoris et playlists depuis une base MySQL Subsonic")
+    p_mig.add_argument("--mysql-host", default="localhost", help="Hôte MySQL (défaut : localhost)")
+    p_mig.add_argument("--mysql-db", default="subsonic", help="Nom de la base MySQL (défaut : subsonic)")
+    p_mig.add_argument("--mysql-user", default="subsonic", help="Utilisateur MySQL (défaut : subsonic)")
+    p_mig.add_argument("--mysql-password", default=None, help="Mot de passe MySQL (ou variable MYSQL_PWD)")
+    p_mig.add_argument("--exclude-user", action="append", default=[], help="Utilisateur Subsonic à exclure (répétable, ex. --exclude-user guest)")
+    p_mig.add_argument("--no-stars", action="store_true", help="Ne pas migrer les favoris")
+    p_mig.add_argument("--no-playlists", action="store_true", help="Ne pas migrer les playlists")
+    p_mig.add_argument("--default-owner", default="Pat", help="Propriétaire attribué aux playlists déjà présentes sans propriétaire (défaut : Pat)")
+
     p_imp = sub.add_parser("import", help="Importer un fichier .m3u/.m3u8 ou un dossier de playlists en base")
     p_imp.add_argument("path", help="Fichier .m3u/.m3u8 ou dossier contenant des playlists")
     p_imp.add_argument("--name", default=None, help="Nom personnalisé en base (uniquement pour un fichier seul)")
@@ -1380,6 +1391,44 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.cmd == "user":
             actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or args.db
             return handle_user_command(conn, actual_db, args)
+        if args.cmd == "migrate-subsonic":
+            actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or args.db
+            mysql_pw = args.mysql_password
+            if mysql_pw is None:
+                mysql_pw = os.environ.get("MYSQL_PWD") or getpass.getpass(f"Mot de passe MySQL ({args.mysql_user}@{args.mysql_host}/{args.mysql_db}) : ")
+            try:
+                rep = migrate_from_subsonic_mysql(
+                    conn,
+                    db_path=actual_db,
+                    mysql_user=args.mysql_user,
+                    mysql_password=mysql_pw,
+                    mysql_db=args.mysql_db,
+                    mysql_host=args.mysql_host,
+                    exclude_users=args.exclude_user,
+                    migrate_stars=not args.no_stars,
+                    migrate_playlists=not args.no_playlists,
+                    default_existing_owner=args.default_owner,
+                )
+            except Exception as exc:
+                print(red(f"Erreur lors de la migration Subsonic : {exc}"), file=sys.stderr)
+                return 1
+            print(bold("\n=== Migration Subsonic terminée ==="))
+            print(green(f"  Utilisateurs créés    : {len(rep['users_created'])} — {', '.join(rep['users_created']) or 'aucun'}"))
+            if rep["users_skipped"]:
+                print(dim(f"  Utilisateurs ignorés  : {', '.join(rep['users_skipped'])}"))
+            print(
+                green(
+                    f"  Favoris importés      : {rep['stars_tracks']} titres, "
+                    f"{rep['stars_albums']} albums, {rep['stars_artists']} artistes"
+                    + (f" ({rep['stars_unmatched']} chemin(s) absents)" if rep["stars_unmatched"] else "")
+                )
+            )
+            print(green(f"  Playlists importées   : {len(rep['playlists_imported'])}"))
+            for item in rep["playlists_imported"]:
+                print(f"    + {item}")
+            if rep["playlists_skipped"]:
+                print(dim(f"  Playlists déjà en base / ignorées : {len(rep['playlists_skipped'])}"))
+            return 0
         if args.cmd == "import":
             try:
                 reports = import_m3u_path(conn, args.path, library_dir=args.library, name=args.name)

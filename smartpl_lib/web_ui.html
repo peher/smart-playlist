@@ -1302,11 +1302,15 @@ async function loadPlaylists() {
 function renderPlaylistList() {
   const q = ($('#plFilter').value || '').toLowerCase();
   const list = STATE.playlists.filter(p => p.name.toLowerCase().includes(q));
-  $('#plList').innerHTML = list.map(p => `
+  $('#plList').innerHTML = list.map(p => {
+    const privBadge = p.is_public === false ? '<span title="Playlist privée">🔒 </span>' : '';
+    const ownerTxt = (STATE.authRequired && p.owner_name) ? ` • ${esc(p.owner_name)}` : '';
+    return `
     <div class="pl-item ${p.id === STATE.selectedPlaylistId ? 'active' : ''}" data-id="${p.id}">
-      <div class="pl-title"><span>${esc(p.name)}</span><span class="badge">${esc(p.kind)}</span></div>
-      <div class="pl-meta">${p.track_count} titres • ${fmtDur(p.total_duration)} • ${fmtMB(p.total_size)}${p.analyzed_count > 0 ? ` • ${Math.round(p.avg_bpm)} BPM • énerg ${p.avg_energy.toFixed(2)}` : ''}</div>
-    </div>`).join('') || '<div style="color:var(--muted)">Aucune playlist</div>';
+      <div class="pl-title"><span>${privBadge}${esc(p.name)}</span><span class="badge">${esc(p.kind)}</span></div>
+      <div class="pl-meta">${p.track_count} titres • ${fmtDur(p.total_duration)} • ${fmtMB(p.total_size)}${p.analyzed_count > 0 ? ` • ${Math.round(p.avg_bpm)} BPM • énerg ${p.avg_energy.toFixed(2)}` : ''}${ownerTxt}</div>
+    </div>`;
+  }).join('') || '<div style="color:var(--muted)">Aucune playlist</div>';
   $$('#plList .pl-item').forEach(el => el.addEventListener('click', () => selectPlaylist(Number(el.dataset.id))));
 }
 $('#plFilter').addEventListener('input', renderPlaylistList);
@@ -1340,13 +1344,19 @@ async function selectPlaylist(id) {
     <td class="num">${fmtDur(t.duration)}</td>
   </tr>`).join('');
 
+  const visBadge = p.is_public === false
+    ? '<span class="badge min" title="Visible uniquement par vous et les admins">🔒 Privée</span>'
+    : '<span class="badge maj" title="Visible par tous les utilisateurs">🌐 Publique</span>';
+  const ownerNote = p.owner_name ? ` • par <b>${esc(p.owner_name)}</b>` : '';
+  const canEdit = p.can_edit !== false;
+
   $('#plDetail').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
       <div>
-        <h2 style="margin:0">${esc(p.name)} <span class="badge">${esc(p.kind)}</span></h2>
+        <h2 style="margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${esc(p.name)} <span class="badge">${esc(p.kind)}</span> ${STATE.authRequired ? visBadge : ''}</h2>
         <div style="font-size:0.84rem;color:var(--muted);margin-top:4px">
           ${p.track_count} titres (${p.analyzed_count} analysés) • ${fmtDur(p.total_duration)} • <b>${fmtMB(p.total_size)}</b>
-          ${p.analyzed_count > 0 ? ` • moy. <b>${Math.round(p.avg_bpm)} BPM</b> • énerg <b>${p.avg_energy.toFixed(2)}</b>` : ''}
+          ${p.analyzed_count > 0 ? ` • moy. <b>${Math.round(p.avg_bpm)} BPM</b> • énerg <b>${p.avg_energy.toFixed(2)}</b>` : ''}${STATE.authRequired ? ownerNote : ''}
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1354,7 +1364,8 @@ async function selectPlaylist(id) {
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=1" download>↓ M3U8 (relatif)</a>
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=0" download>↓ M3U8 (absolu)</a>
         <button class="btn sm" id="plRadioBtn">Créer similaire</button>
-        <button class="btn sm danger" id="plDelBtn">Supprimer</button>
+        ${(STATE.authRequired && canEdit) ? `<button class="btn sm" id="plVisBtn">${p.is_public === false ? '🌐 Rendre publique' : '🔒 Rendre privée'}</button>` : ''}
+        ${canEdit ? '<button class="btn sm danger" id="plDelBtn">Supprimer</button>' : ''}
       </div>
     </div>
     <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:center;margin-bottom:14px">
@@ -1386,7 +1397,21 @@ async function selectPlaylist(id) {
     $('#gSeedPlaylist').value = String(p.id);
     $$('nav button').find(b => b.dataset.tab === 'generator').click();
   });
-  $('#plDelBtn').addEventListener('click', async () => {
+  const visBtn = $('#plVisBtn');
+  if (visBtn) visBtn.addEventListener('click', async () => {
+    const nextPub = p.is_public === false;
+    try {
+      await api(`/api/playlists/${p.id}/visibility`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ is_public: nextPub }),
+      });
+      toast(`Playlist « ${p.name} » passée en ${nextPub ? 'publique' : 'privée'}.`);
+      await loadPlaylists();
+      selectPlaylist(p.id);
+    } catch (e) { toast(e.message, true); }
+  });
+  const delBtn = $('#plDelBtn');
+  if (delBtn) delBtn.addEventListener('click', async () => {
     if (!confirm(`Supprimer « ${p.name} » de la base SQLite ? (Les fichiers MP3 ne sont pas touchés.)`)) return;
     await api(`/api/playlists/${p.id}`, { method: 'DELETE' });
     toast(`Playlist « ${p.name} » supprimée.`);
@@ -1476,6 +1501,7 @@ function renderGeneratedResult(res) {
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn sm" onclick="playQueue(STATE.lastGenerated.tracks, 0)">▶ Écouter l'aperçu</button>
         <input type="text" id="gSaveName" placeholder="Nom de la playlist (ex. Patrick36)" value="Nouvelle playlist">
+        ${STATE.authRequired ? '<label style="font-size:0.84rem;display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="gSavePublic" checked> Publique</label>' : ''}
         <button class="btn primary" id="gSaveBtn">Enregistrer en base</button>
       </div>
     </div>
@@ -1498,6 +1524,7 @@ function renderGeneratedResult(res) {
           kind: res.kind,
           order_mode: res.order_mode,
           params: res.params,
+          is_public: $('#gSavePublic') ? $('#gSavePublic').checked : true,
           track_paths: res.tracks.map(t => t.path),
         }),
       });
