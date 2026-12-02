@@ -1028,10 +1028,14 @@ def sync_library(
         for row in conn.execute("SELECT path, mtime, size, analyzed FROM tracks"):
             existing[row["path"]] = (row["mtime"], row["size"], row["analyzed"])
 
-        # Remove deleted files
+        # Remove deleted files (also clean up orphan starred track entries)
         removed = [p for p in existing if p not in disk_map]
         if removed:
             conn.executemany("DELETE FROM tracks WHERE path = ?", [(p,) for p in removed])
+            conn.executemany(
+                "DELETE FROM user_stars WHERE item_type = 'track' AND item_key = ?",
+                [(p,) for p in removed],
+            )
             conn.commit()
 
         # Phase 1: scan tags for new or modified files (parallel I/O for NAS speed)
@@ -1049,20 +1053,35 @@ def sync_library(
 
     now = time.time()
 
-    TAG_UPSERT_SQL = """
-        INSERT INTO tracks (path, mtime, size, added_at, artist, album, title, genre, year, duration, analyzed)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-        ON CONFLICT(path) DO UPDATE SET
-            mtime=excluded.mtime,
-            size=excluded.size,
-            artist=excluded.artist,
-            album=excluded.album,
-            title=excluded.title,
-            genre=excluded.genre,
-            year=excluded.year,
-            duration=excluded.duration,
-            analyzed=0
-    """
+    if tags_only:
+        TAG_UPSERT_SQL = """
+            INSERT INTO tracks (path, mtime, size, added_at, artist, album, title, genre, year, duration, analyzed)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            ON CONFLICT(path) DO UPDATE SET
+                mtime=excluded.mtime,
+                size=excluded.size,
+                artist=excluded.artist,
+                album=excluded.album,
+                title=excluded.title,
+                genre=excluded.genre,
+                year=excluded.year,
+                duration=excluded.duration
+        """
+    else:
+        TAG_UPSERT_SQL = """
+            INSERT INTO tracks (path, mtime, size, added_at, artist, album, title, genre, year, duration, analyzed)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            ON CONFLICT(path) DO UPDATE SET
+                mtime=excluded.mtime,
+                size=excluded.size,
+                artist=excluded.artist,
+                album=excluded.album,
+                title=excluded.title,
+                genre=excluded.genre,
+                year=excluded.year,
+                duration=excluded.duration,
+                analyzed=0
+        """
 
     if to_tag:
         tag_workers = max(8, min(24, (workers * 2) if workers else 16))

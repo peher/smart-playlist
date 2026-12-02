@@ -55,6 +55,7 @@ from .db import (
     record_play,
     save_playlist,
     star_item,
+    sync_library,
     unstar_item,
     update_playlist_visibility,
 )
@@ -1037,6 +1038,102 @@ def _render_m3u8_text(tracks: List[Track], base_dir: Optional[str] = None) -> st
     return "\n".join(lines) + "\n"
 
 
+class _LibraryScanManager:
+    """Thread-safe background library scanner for `/api/scan/*`."""
+
+    def __init__(self, db_path: str, library_dir: str, on_done: Optional[Any] = None) -> None:
+        self.db_path = db_path
+        self.library_dir = library_dir
+        self._on_done = on_done
+        self._lock = threading.Lock()
+        self._state: Dict[str, Any] = {
+            "running": False,
+            "tags_only": True,
+            "phase": "idle",
+            "done": 0,
+            "total": 0,
+            "started_at": None,
+            "finished_at": None,
+            "last_result": None,
+            "error": "",
+        }
+
+    def status(self) -> Dict[str, Any]:
+        with self._lock:
+            return dict(self._state)
+
+    def start(self, tags_only: bool = True) -> Tuple[bool, Dict[str, Any]]:
+        import time as _time
+        with self._lock:
+            if self._state["running"]:
+                return False, dict(self._state)
+            self._state.update(
+                {
+                    "running": True,
+                    "tags_only": bool(tags_only),
+                    "phase": "walk",
+                    "done": 0,
+                    "total": 0,
+                    "started_at": _time.time(),
+                    "finished_at": None,
+                    "error": "",
+                }
+            )
+
+        def _progress(phase: str, done: int, total: int, _elapsed: float) -> None:
+            with self._lock:
+                self._state["phase"] = phase
+                self._state["done"] = int(done)
+                self._state["total"] = int(total)
+
+        def _run() -> None:
+            conn = open_db(self.db_path)
+            try:
+                res = sync_library(
+                    conn,
+                    library_dir=self.library_dir,
+                    tags_only=bool(tags_only),
+                    progress_cb=_progress,
+                )
+                if self._on_done:
+                    try:
+                        self._on_done()
+                    except Exception:
+                        pass
+                with self._lock:
+                    self._state.update(
+                        {
+                            "running": False,
+                            "phase": "done",
+                            "finished_at": _time.time(),
+                            "last_result": {
+                                "on_disk": res["on_disk"],
+                                "tagged": res["tagged"],
+                                "analyzed": res["analyzed"],
+                                "removed": res["removed"],
+                                "errors": res["errors"],
+                                "bad_encoding": res["bad_encoding"],
+                            },
+                            "error": "",
+                        }
+                    )
+            except Exception as exc:
+                with self._lock:
+                    self._state.update(
+                        {
+                            "running": False,
+                            "phase": "error",
+                            "finished_at": _time.time(),
+                            "error": str(exc),
+                        }
+                    )
+            finally:
+                conn.close()
+
+        threading.Thread(target=_run, daemon=True).start()
+        return True, self.status()
+
+
 def create_server(
     db_path: str = DEFAULT_DB_PATH,
     library_dir: str = DEFAULT_LIBRARY_DIR,
@@ -1050,6 +1147,12 @@ def create_server(
         library_dir=library_dir,
         extract_cover_fn=_extract_cover_art,
     )
+
+    def _invalidate_catalog() -> None:
+        with subsonic.catalog._lock:
+            subsonic.catalog._version_sig = (-1, -1.0)
+
+    scanner = _LibraryScanManager(db_path=db_path, library_dir=library_dir, on_done=_invalidate_catalog)
 
     class SmartPLHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -1132,6 +1235,18 @@ def create_server(
                 self._send_json(403, {"error": "Accès réservé aux administrateurs."})
                 return None
             return user
+
+        def _require_admin_or_solo(self, conn: sqlite3.Connection) -> bool:
+            auth_active, user = self._resolve_auth(conn)
+            if not auth_active:
+                return True
+            if user is None:
+                self._send_json(401, {"error": "Authentification requise.", "auth_required": True})
+                return False
+            if user.role != "admin":
+                self._send_json(403, {"error": "Accès réservé aux administrateurs."})
+                return False
+            return True
 
         def _can_view_playlist(self, pl: Any, user: Optional[User]) -> bool:
             if user is None or user.role == "admin":
@@ -1343,6 +1458,10 @@ def create_server(
                         self._send_json(404, {"error": "Artiste introuvable"})
                         return
                     self._send_json(200, det)
+                    return
+
+                if path == "/api/scan/status":
+                    self._send_json(200, scanner.status())
                     return
 
                 if path == "/api/now-playing":
@@ -1650,6 +1769,14 @@ def create_server(
                         self._send_json(400, {"error": str(exc)})
                         return
                     self._send_json(200, {"starred": True, "item_type": item_type, "item_key": item_key})
+                    return
+
+                if path == "/api/scan/start":
+                    if not self._require_admin_or_solo(conn):
+                        return
+                    tags_only = bool(body.get("tags_only", True))
+                    started, st = scanner.start(tags_only=tags_only)
+                    self._send_json(202 if started else 200, {"started": started, **st})
                     return
 
                 if path == "/api/now-playing/stop":

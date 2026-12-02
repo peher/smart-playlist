@@ -361,6 +361,7 @@ tr:hover td { background: var(--surface2); }
       <button class="btn sm" id="myPwBtn" title="Changer mon mot de passe">Clé</button>
       <button class="btn sm" id="logoutBtn" title="Se déconnecter">Déconnexion</button>
     </div>
+    <button class="btn sm" id="scanAdminBtn" style="display:none" title="Scanner le dossier /oeuf/mp3 (ajouts et suppressions)">⟳ Scanner</button>
     <button class="btn sm" id="refreshBtn" title="Actualiser depuis SQLite">↻ Actualiser</button>
     <button class="btn sm" id="themeBtn" title="Basculer clair/sombre">☀️</button>
   </div>
@@ -676,6 +677,9 @@ tr:hover td { background: var(--surface2); }
 </div>
 <div class="modal-bg" id="pwModalBg">
   <div class="modal" id="pwModal" style="max-width:420px"></div>
+</div>
+<div class="modal-bg" id="scanModalBg">
+  <div class="modal" id="scanModal" style="max-width:540px"></div>
 </div>
 
 <script>
@@ -1606,6 +1610,8 @@ function hideLoginOverlay() {
 
 function renderAuthHeader() {
   const area = $('#userArea');
+  const canScan = !STATE.authRequired || (STATE.user && STATE.user.is_admin);
+  $('#scanAdminBtn').style.display = canScan ? '' : 'none';
   if (!STATE.authRequired || !STATE.user) {
     area.classList.remove('open');
     return;
@@ -1763,6 +1769,108 @@ async function adminDelUser(uid, uname) {
 }
 $('#usersAdminBtn').addEventListener('click', () => openUsersModal().catch(e => toast(e.message, true)));
 $('#usersModalBg').addEventListener('click', ev => { if (ev.target === $('#usersModalBg')) $('#usersModalBg').classList.remove('open'); });
+
+// Admin Library Scanner modal
+let _scanPoll = null;
+let _scanWasRunning = false;
+
+function renderScanModal(st) {
+  const running = Boolean(st && st.running);
+  $('#scanAdminBtn').textContent = running ? '⟳ Scan…' : '⟳ Scanner';
+  const phaseLabel = {
+    idle: 'Prêt',
+    walk: 'Parcours du dossier musical et nettoyage des fichiers supprimés…',
+    tags: `Lecture des tags ID3 (${st.done || 0} / ${st.total || 0})…`,
+    audio: `Analyse audio (${st.done || 0} / ${st.total || 0})…`,
+    done: 'Dernier scan terminé',
+    error: 'Erreur lors du scan',
+  }[st.phase || 'idle'] || st.phase;
+
+  let pct = 0;
+  if (running && st.total > 0) pct = Math.min(100, Math.round((st.done * 100) / st.total));
+  else if (!running && st.phase === 'done') pct = 100;
+
+  const res = st.last_result;
+  const resHtml = res ? `
+    <div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;font-size:0.86rem">
+      <div><b>${res.on_disk.toLocaleString('fr-FR')}</b> MP3 détectés sur disque</div>
+      <div style="margin-top:4px;color:var(--muted)">
+        Tags ajoutés / mis à jour : <b style="color:var(--text)">${res.tagged}</b> •
+        Analyses audio : <b style="color:var(--text)">${res.analyzed}</b> •
+        Supprimés de la base : <b style="color:var(--text)">${res.removed}</b>
+        ${res.errors ? ` • Erreurs : <b style="color:var(--red)">${res.errors}</b>` : ''}
+      </div>
+      ${st.finished_at ? `<div style="margin-top:4px;font-size:0.78rem;color:var(--muted)">Terminé le ${new Date(st.finished_at * 1000).toLocaleString('fr-FR')}</div>` : ''}
+    </div>` : '';
+
+  $('#scanModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h2 style="margin:0">Scanner la bibliothèque</h2>
+      <button class="btn sm" onclick="$('#scanModalBg').classList.remove('open')">Fermer</button>
+    </div>
+    <p style="margin:0 0 14px 0;font-size:0.86rem;color:var(--muted)">
+      Synchronise la base SQLite avec le dossier musical : ajoute les nouveaux MP3 et retire automatiquement les morceaux supprimés du disque.
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+      <button class="btn primary" id="scanFastBtn" ${running ? 'disabled' : ''}>⟳ Scan rapide (tags &amp; suppressions)</button>
+      <button class="btn" id="scanFullBtn" ${running ? 'disabled' : ''}>Scan complet (+ analyse audio)</button>
+    </div>
+    <div style="font-size:0.85rem;font-weight:600;color:${st.phase === 'error' ? 'var(--red)' : 'var(--text)'}">${esc(phaseLabel)}</div>
+    ${st.error ? `<div style="color:var(--red);font-size:0.84rem;margin-top:6px">${esc(st.error)}</div>` : ''}
+    ${(running || st.phase === 'done') ? `<div class="progress-track" style="margin-top:8px"><div class="progress-fill" style="width:${pct}%"></div></div>` : ''}
+    ${resHtml}
+  `;
+  const fastBtn = $('#scanFastBtn');
+  if (fastBtn) fastBtn.addEventListener('click', () => startLibraryScan(true));
+  const fullBtn = $('#scanFullBtn');
+  if (fullBtn) fullBtn.addEventListener('click', () => startLibraryScan(false));
+}
+
+async function pollScanStatus() {
+  try {
+    const st = await api('/api/scan/status');
+    renderScanModal(st);
+    if (st.running) {
+      _scanWasRunning = true;
+      if (!_scanPoll) _scanPoll = setInterval(pollScanStatus, 1000);
+    } else {
+      if (_scanPoll) { clearInterval(_scanPoll); _scanPoll = null; }
+      if (_scanWasRunning) {
+        _scanWasRunning = false;
+        if (st.phase === 'done' && st.last_result) {
+          const r = st.last_result;
+          toast(`Scan terminé : +${r.tagged} maj, -${r.removed} supprimé(s).`);
+          await loadAppData();
+        } else if (st.phase === 'error') {
+          toast(st.error || 'Erreur lors du scan', true);
+        }
+      }
+    }
+  } catch (e) {
+    if (_scanPoll) { clearInterval(_scanPoll); _scanPoll = null; }
+  }
+}
+
+async function startLibraryScan(tagsOnly) {
+  try {
+    const st = await api('/api/scan/start', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ tags_only: tagsOnly }),
+    });
+    _scanWasRunning = true;
+    renderScanModal(st);
+    if (!_scanPoll) _scanPoll = setInterval(pollScanStatus, 1000);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+$('#scanAdminBtn').addEventListener('click', async () => {
+  $('#scanModalBg').classList.add('open');
+  await pollScanStatus();
+});
+$('#scanModalBg').addEventListener('click', ev => { if (ev.target === $('#scanModalBg')) $('#scanModalBg').classList.remove('open'); });
 
 async function loadAppData() {
   try {

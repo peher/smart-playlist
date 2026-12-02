@@ -499,6 +499,33 @@ def main() -> None:
             except urllib.error.HTTPError as he:
                 assert he.code == 403
 
+            # Admin-only library scan (/api/scan/start -> 403 for alice, 202 for pat)
+            try:
+                op_alice.open(urllib.request.Request(
+                    f"{burl}/api/scan/start",
+                    data=json.dumps({"tags_only": True}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                ))
+                assert False, "Regular user should get 403 on /api/scan/start"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+
+            scan_res = json.loads(op_pat.open(urllib.request.Request(
+                f"{burl}/api/scan/start",
+                data=json.dumps({"tags_only": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert scan_res["started"] is True
+            import time as _time
+            for _ in range(40):
+                st_scan = json.loads(op_pat.open(f"{burl}/api/scan/status").read().decode("utf-8"))
+                if not st_scan["running"]:
+                    break
+                _time.sleep(0.1)
+            assert st_scan["phase"] == "done" and st_scan["last_result"]["on_disk"] == 8, st_scan
+
             # Alice creates a private playlist -> Alice & Pat see it, Bob gets 403 and does not list it
             req_priv = urllib.request.Request(
                 f"{burl}/api/playlists/save",
