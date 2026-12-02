@@ -114,8 +114,10 @@ tr.playing td { background: color-mix(in srgb, var(--accent) 18%, var(--surface)
 .kpi .label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
 .kpi .val { font-size: 1.55rem; font-weight: 700; margin-top: 4px; }
 .kpi .sub { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
-.progress-track { height: 6px; background: var(--surface2); border-radius: 99px; overflow: hidden; margin-top: 6px; }
-.progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); }
+.progress-track { height: 6px; background: var(--surface2); border-radius: 99px; overflow: hidden; margin-top: 6px; position: relative; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width 0.25s ease; }
+@keyframes indetSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+.progress-fill.indet { width: 32% !important; animation: indetSlide 1.2s ease-in-out infinite; }
 
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 16px; margin-bottom: 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 16px; }
@@ -1776,19 +1778,28 @@ let _scanWasRunning = false;
 
 function renderScanModal(st) {
   const running = Boolean(st && st.running);
-  $('#scanAdminBtn').textContent = running ? '⟳ Scan…' : '⟳ Scanner';
+  const done = st.done || 0;
+  const total = st.total || 0;
+  const elapsedTxt = st.elapsed ? ` (${Math.round(st.elapsed)}s)` : '';
+  let pct = 0;
+  if (running && total > 0) pct = Math.min(100, Math.round((done * 100) / total));
+  else if (!running && st.phase === 'done') pct = 100;
+
+  const isIndet = running && (st.phase === 'walk' || total === 0);
+  $('#scanAdminBtn').textContent = running
+    ? (total > 0 ? `⟳ Scan ${pct}%` : `⟳ Scan (${done.toLocaleString('fr-FR')})…`)
+    : '⟳ Scanner';
+
   const phaseLabel = {
     idle: 'Prêt',
-    walk: 'Parcours du dossier musical et nettoyage des fichiers supprimés…',
-    tags: `Lecture des tags ID3 (${st.done || 0} / ${st.total || 0})…`,
-    audio: `Analyse audio (${st.done || 0} / ${st.total || 0})…`,
-    done: 'Dernier scan terminé',
+    walk: done > 0
+      ? `Parcours du dossier musical : ${done.toLocaleString('fr-FR')} MP3 détectés…${elapsedTxt}`
+      : `Parcours du dossier musical…${elapsedTxt}`,
+    tags: `Lecture des tags ID3 : ${done.toLocaleString('fr-FR')} / ${total.toLocaleString('fr-FR')} (${pct}%)…${elapsedTxt}`,
+    audio: `Analyse audio : ${done.toLocaleString('fr-FR')} / ${total.toLocaleString('fr-FR')} (${pct}%)…${elapsedTxt}`,
+    done: `Dernier scan terminé${elapsedTxt}`,
     error: 'Erreur lors du scan',
   }[st.phase || 'idle'] || st.phase;
-
-  let pct = 0;
-  if (running && st.total > 0) pct = Math.min(100, Math.round((st.done * 100) / st.total));
-  else if (!running && st.phase === 'done') pct = 100;
 
   const res = st.last_result;
   const resHtml = res ? `
@@ -1817,7 +1828,7 @@ function renderScanModal(st) {
     </div>
     <div style="font-size:0.85rem;font-weight:600;color:${st.phase === 'error' ? 'var(--red)' : 'var(--text)'}">${esc(phaseLabel)}</div>
     ${st.error ? `<div style="color:var(--red);font-size:0.84rem;margin-top:6px">${esc(st.error)}</div>` : ''}
-    ${(running || st.phase === 'done') ? `<div class="progress-track" style="margin-top:8px"><div class="progress-fill" style="width:${pct}%"></div></div>` : ''}
+    ${(running || st.phase === 'done') ? `<div class="progress-track" style="margin-top:8px;height:8px"><div class="progress-fill ${isIndet ? 'indet' : ''}" style="width:${pct}%"></div></div>` : ''}
     ${resHtml}
   `;
   const fastBtn = $('#scanFastBtn');
@@ -1832,7 +1843,7 @@ async function pollScanStatus() {
     renderScanModal(st);
     if (st.running) {
       _scanWasRunning = true;
-      if (!_scanPoll) _scanPoll = setInterval(pollScanStatus, 1000);
+      if (!_scanPoll) _scanPoll = setInterval(pollScanStatus, 500);
     } else {
       if (_scanPoll) { clearInterval(_scanPoll); _scanPoll = null; }
       if (_scanWasRunning) {
@@ -1860,7 +1871,7 @@ async function startLibraryScan(tagsOnly) {
     });
     _scanWasRunning = true;
     renderScanModal(st);
-    if (!_scanPoll) _scanPoll = setInterval(pollScanStatus, 1000);
+    if (!_scanPoll) _scanPoll = setInterval(pollScanStatus, 500);
   } catch (e) {
     toast(e.message, true);
   }

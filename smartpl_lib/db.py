@@ -476,9 +476,13 @@ def _read_mp3_tags(path: str, library_dir: str) -> Tuple[str, str, str, str, Opt
     )
 
 
-def _walk_audio_files(library_dir: str) -> Tuple[List[Tuple[str, float, int]], List[str]]:
+def _walk_audio_files(
+    library_dir: str,
+    progress_cb: Optional[Callable[[str, int, int, float], None]] = None,
+) -> Tuple[List[Tuple[str, float, int]], List[str]]:
     results: List[Tuple[str, float, int]] = []
     bad_paths: List[str] = []
+    t0 = time.monotonic()
     for root, dirs, files in os.walk(library_dir):
         dirs.sort()
         files.sort()
@@ -493,8 +497,12 @@ def _walk_audio_files(library_dir: str) -> Tuple[List[Tuple[str, float, int]], L
             try:
                 st = os.stat(full)
                 results.append((full, float(st.st_mtime), int(st.st_size)))
+                if progress_cb and (len(results) % 500) == 0:
+                    progress_cb("walk", len(results), 0, time.monotonic() - t0)
             except OSError:
                 continue
+    if progress_cb:
+        progress_cb("walk", len(results), 0, time.monotonic() - t0)
     return results, bad_paths
 
 
@@ -1021,7 +1029,7 @@ def sync_library(
         if not os.path.isdir(library_dir):
             raise FileNotFoundError(f"Dossier de bibliothèque introuvable : {library_dir}")
 
-        disk_files, bad_paths = _walk_audio_files(library_dir)
+        disk_files, bad_paths = _walk_audio_files(library_dir, progress_cb=progress_cb)
         disk_map = {p: (mt, sz) for p, mt, sz in disk_files}
 
         existing: Dict[str, Tuple[float, int, int]] = {}
@@ -1087,6 +1095,8 @@ def sync_library(
         tag_workers = max(8, min(24, (workers * 2) if workers else 16))
         t_tags = time.monotonic()
         total_tags = len(to_tag)
+        if progress_cb:
+            progress_cb("tags", 0, total_tags, 0.0)
         batch = []
 
         def _tag_worker(item: Tuple[str, float, int]) -> Tuple[str, float, int, str, str, str, str, Optional[int], float]:
@@ -1127,8 +1137,8 @@ def sync_library(
                     conn.executemany(TAG_UPSERT_SQL, batch)
                     conn.commit()
                     batch.clear()
-                    if progress_cb:
-                        progress_cb("tags", done_tags, total_tags, time.monotonic() - t_tags)
+                if progress_cb:
+                    progress_cb("tags", done_tags, total_tags, time.monotonic() - t_tags)
         except KeyboardInterrupt:
             interrupted = True
             if batch:
@@ -1198,6 +1208,8 @@ def sync_library(
 
             t_audio = time.monotonic()
             total_pending = len(pending)
+            if progress_cb:
+                progress_cb("audio", 0, total_pending, 0.0)
             batch_updates = []
 
             def _worker(item: Tuple[str, float]) -> Tuple[str, Optional[AudioFeatures]]:
@@ -1273,8 +1285,8 @@ def sync_library(
                             conn.executemany(AUDIO_UPDATE_SQL, batch_updates)
                             conn.commit()
                             batch_updates.clear()
-                        if progress_cb:
-                            progress_cb("audio", done_count, total_pending, time.monotonic() - t_audio)
+                    if progress_cb:
+                        progress_cb("audio", done_count, total_pending, time.monotonic() - t_audio)
             except KeyboardInterrupt:
                 interrupted = True
                 if batch_updates:

@@ -1059,8 +1059,15 @@ class _LibraryScanManager:
         }
 
     def status(self) -> Dict[str, Any]:
+        import time as _time
         with self._lock:
-            return dict(self._state)
+            out = dict(self._state)
+            if out.get("started_at"):
+                end_t = out["finished_at"] if out.get("finished_at") else _time.time()
+                out["elapsed"] = round(max(0.0, float(end_t) - float(out["started_at"])), 1)
+            else:
+                out["elapsed"] = 0.0
+            return out
 
     def start(self, tags_only: bool = True) -> Tuple[bool, Dict[str, Any]]:
         import time as _time
