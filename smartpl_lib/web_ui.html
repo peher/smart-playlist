@@ -363,6 +363,7 @@ tr:hover td { background: var(--surface2); }
       <button class="btn sm" id="myPwBtn" title="Changer mon mot de passe">Clé</button>
       <button class="btn sm" id="logoutBtn" title="Se déconnecter">Déconnexion</button>
     </div>
+    <button class="btn sm" id="playsAdminBtn" style="display:none" title="Journal des écoutes (qui a écouté quoi)">Journal</button>
     <button class="btn sm" id="scanAdminBtn" style="display:none" title="Scanner le dossier /oeuf/mp3 (ajouts et suppressions)">⟳ Scanner</button>
     <button class="btn sm" id="refreshBtn" title="Actualiser depuis SQLite">↻ Actualiser</button>
     <button class="btn sm" id="themeBtn" title="Basculer clair/sombre">☀️</button>
@@ -682,6 +683,9 @@ tr:hover td { background: var(--surface2); }
 </div>
 <div class="modal-bg" id="scanModalBg">
   <div class="modal" id="scanModal" style="max-width:540px"></div>
+</div>
+<div class="modal-bg" id="playsModalBg">
+  <div class="modal" id="playsModal" style="max-width:980px"></div>
 </div>
 
 <script>
@@ -1612,8 +1616,9 @@ function hideLoginOverlay() {
 
 function renderAuthHeader() {
   const area = $('#userArea');
-  const canScan = !STATE.authRequired || (STATE.user && STATE.user.is_admin);
-  $('#scanAdminBtn').style.display = canScan ? '' : 'none';
+  const isAdminOrSolo = !STATE.authRequired || (STATE.user && STATE.user.is_admin);
+  $('#scanAdminBtn').style.display = isAdminOrSolo ? '' : 'none';
+  $('#playsAdminBtn').style.display = isAdminOrSolo ? '' : 'none';
   if (!STATE.authRequired || !STATE.user) {
     area.classList.remove('open');
     return;
@@ -1882,6 +1887,96 @@ $('#scanAdminBtn').addEventListener('click', async () => {
   await pollScanStatus();
 });
 $('#scanModalBg').addEventListener('click', ev => { if (ev.target === $('#scanModalBg')) $('#scanModalBg').classList.remove('open'); });
+
+// Admin Play Logs modal ("Qui a écouté quoi")
+STATE.playsPage = 1;
+STATE.playsUser = '';
+STATE.playsQ = '';
+STATE.playsTracks = [];
+
+async function loadPlayLogsModal(page = 1) {
+  STATE.playsPage = page;
+  const qs = new URLSearchParams({
+    user: STATE.playsUser,
+    q: STATE.playsQ,
+    page: String(page),
+    per_page: '50',
+  });
+  const data = await api(`/api/admin/plays?${qs}`);
+  STATE.playsTracks = (data.entries || []).map(e => e.track);
+
+  const chips = (data.per_user || []).map(u => {
+    const active = STATE.playsUser.toLowerCase() === u.username.toLowerCase();
+    return `<button class="btn sm ${active ? 'primary' : ''}" onclick="STATE.playsUser='${active ? '' : esc(u.username)}';loadPlayLogsModal(1)" title="7 derniers jours : ${u.plays_7d} écoutes">
+      ${esc(u.display_name || u.username)} : <b>${u.total_plays}</b> <span style="opacity:0.75">(${u.plays_7d}/7j)</span>
+    </button>`;
+  }).join('');
+
+  const allUsers = [...new Set([...(data.users || []), ...(data.per_user || []).map(u => u.username)])];
+  const rows = (data.entries || []).map((e, i) => {
+    const t = e.track;
+    const dt = new Date(e.played_at * 1000).toLocaleString('fr-FR', {
+      day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+    const src = e.client || 'Web';
+    return `<tr data-path="${esc(t.path)}">
+      <td><button class="btn sm play-btn" onclick="playQueue([STATE.playsTracks[${i}]], 0)" title="Écouter">▶</button></td>
+      <td style="white-space:nowrap;font-size:0.8rem;color:var(--muted)">${esc(dt)}</td>
+      <td><b>${esc(e.display_name || e.username)}</b></td>
+      <td><span class="badge ${src === 'Web' ? 'maj' : 'min'}">${esc(src)}</span></td>
+      <td><b>${esc(t.artist)}</b></td>
+      <td>${esc(t.title)}</td>
+      <td style="color:var(--muted)">${esc(t.album)}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">Aucune écoute enregistrée pour ce filtre.</td></tr>';
+
+  $('#playsModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0">Journal des écoutes (${data.total.toLocaleString('fr-FR')})</h2>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm" onclick="loadPlayLogsModal(${data.page})">↻ Actualiser</button>
+        <button class="btn sm" onclick="$('#playsModalBg').classList.remove('open')">Fermer</button>
+      </div>
+    </div>
+    ${chips ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${chips}</div>` : ''}
+    <div class="filter-bar" style="margin-bottom:10px">
+      <select id="plLogUser">
+        <option value="">Tous les utilisateurs</option>
+        ${allUsers.map(u => `<option value="${esc(u)}" ${u.toLowerCase() === STATE.playsUser.toLowerCase() ? 'selected' : ''}>${esc(u)}</option>`).join('')}
+      </select>
+      <input type="text" id="plLogQ" value="${esc(STATE.playsQ)}" placeholder="Filtrer artiste, titre, album, client…">
+      <button class="btn sm primary" id="plLogGo">Filtrer</button>
+      <button class="btn sm" id="plLogReset">Réinitialiser</button>
+    </div>
+    <div class="scroll-x"><table>
+      <thead><tr><th></th><th>Date</th><th>Utilisateur</th><th>Source</th><th>Artiste</th><th>Titre</th><th>Album</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <div class="pager" style="margin-top:10px">
+      <span style="color:var(--muted);font-size:0.82rem">Page ${data.page} / ${data.pages}</span>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadPlayLogsModal(${data.page - 1})">← Précédent</button>
+        <button class="btn sm" ${data.page >= data.pages ? 'disabled' : ''} onclick="loadPlayLogsModal(${data.page + 1})">Suivant →</button>
+      </div>
+    </div>
+  `;
+  const run = () => {
+    STATE.playsUser = $('#plLogUser').value;
+    STATE.playsQ = $('#plLogQ').value.trim();
+    loadPlayLogsModal(1);
+  };
+  $('#plLogGo').addEventListener('click', run);
+  $('#plLogUser').addEventListener('change', run);
+  $('#plLogQ').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  $('#plLogReset').addEventListener('click', () => { STATE.playsUser = ''; STATE.playsQ = ''; loadPlayLogsModal(1); });
+  highlightPlayingRows();
+}
+
+$('#playsAdminBtn').addEventListener('click', () => {
+  $('#playsModalBg').classList.add('open');
+  loadPlayLogsModal(1).catch(e => toast(e.message, true));
+});
+$('#playsModalBg').addEventListener('click', ev => { if (ev.target === $('#playsModalBg')) $('#playsModalBg').classList.remove('open'); });
 
 async function loadAppData() {
   try {

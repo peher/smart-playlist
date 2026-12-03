@@ -203,10 +203,12 @@ CREATE TABLE IF NOT EXISTS play_history (
     user_id    INTEGER,
     track_path TEXT NOT NULL,
     played_at  REAL NOT NULL,
+    client     TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE,
     FOREIGN KEY (track_path) REFERENCES tracks(path) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_play_history_user_time ON play_history(user_id, played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_play_history_time ON play_history(played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_play_history_track ON play_history(track_path);
 """
 
@@ -276,6 +278,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         if col_name not in pl_cols:
             conn.execute(f"ALTER TABLE playlists ADD COLUMN {col_name} {col_def}")
             added = True
+    ph_cols = {r["name"] for r in conn.execute("PRAGMA table_info(play_history)").fetchall()}
+    if "client" not in ph_cols:
+        conn.execute("ALTER TABLE play_history ADD COLUMN client TEXT NOT NULL DEFAULT ''")
+        added = True
     if added:
         conn.commit()
 
@@ -838,13 +844,129 @@ def record_play(
     track_path: str,
     user_id: Optional[int] = None,
     played_at: Optional[float] = None,
-) -> None:
+    client: str = "",
+    dedupe_seconds: float = 0.0,
+) -> bool:
     ts = float(played_at) if played_at is not None else time.time()
+    uid = int(user_id) if user_id is not None else None
+    if dedupe_seconds > 0:
+        cutoff = ts - float(dedupe_seconds)
+        if uid is not None:
+            dup = conn.execute(
+                "SELECT 1 FROM play_history WHERE user_id = ? AND track_path = ? AND played_at >= ? LIMIT 1",
+                (uid, track_path, cutoff),
+            ).fetchone()
+        else:
+            dup = conn.execute(
+                "SELECT 1 FROM play_history WHERE user_id IS NULL AND track_path = ? AND played_at >= ? LIMIT 1",
+                (track_path, cutoff),
+            ).fetchone()
+        if dup:
+            return False
     conn.execute(
-        "INSERT INTO play_history (user_id, track_path, played_at) VALUES (?, ?, ?)",
-        (int(user_id) if user_id is not None else None, track_path, ts),
+        "INSERT INTO play_history (user_id, track_path, played_at, client) VALUES (?, ?, ?, ?)",
+        (uid, track_path, ts, (client or "")[:32]),
     )
     conn.commit()
+    return True
+
+
+def query_play_logs(
+    conn: sqlite3.Connection,
+    username: str = "",
+    q: str = "",
+    page: int = 1,
+    per_page: int = 50,
+) -> Dict[str, Any]:
+    """Return paginated listening logs across all users + per-user play stats."""
+    page = max(1, int(page))
+    per_page = min(200, max(10, int(per_page)))
+    where: List[str] = []
+    args: List[Any] = []
+    if username.strip():
+        where.append("LOWER(COALESCE(u.username, 'local')) = LOWER(?)")
+        args.append(username.strip())
+    sql_where = (" WHERE " + " AND ".join(where)) if where else ""
+
+    base_from = """
+        FROM play_history ph
+        JOIN tracks t ON t.path = ph.track_path
+        LEFT JOIN users u ON u.id = ph.user_id
+    """
+    select_cols = """
+        SELECT ph.id AS log_id, ph.played_at, COALESCE(ph.client, '') AS client,
+               COALESCE(u.username, 'local') AS username,
+               COALESCE(NULLIF(u.display_name, ''), COALESCE(u.username, 'local')) AS display_name,
+               t.*
+    """
+
+    tokens = normalize_search(q).split() if q.strip() else []
+    if tokens:
+        rows = conn.execute(
+            f"{select_cols}{base_from}{sql_where} ORDER BY ph.played_at DESC, ph.id DESC",
+            args,
+        ).fetchall()
+        matched = []
+        for r in rows:
+            hay = normalize_search(f"{r['username']} {r['display_name']} {r['client']} {r['artist']} {r['title']} {r['album']}")
+            if all(tok in hay for tok in tokens):
+                matched.append(r)
+        total = len(matched)
+        start = (page - 1) * per_page
+        page_rows = matched[start : start + per_page]
+    else:
+        total = int(conn.execute(f"SELECT COUNT(*){base_from}{sql_where}", args).fetchone()[0])
+        offset = (page - 1) * per_page
+        page_rows = conn.execute(
+            f"{select_cols}{base_from}{sql_where} ORDER BY ph.played_at DESC, ph.id DESC LIMIT ? OFFSET ?",
+            args + [per_page, offset],
+        ).fetchall()
+
+    cutoff_7d = time.time() - 7 * 86400.0
+    stat_rows = conn.execute(
+        """
+        SELECT COALESCE(u.username, 'local') AS username,
+               COALESCE(NULLIF(u.display_name, ''), COALESCE(u.username, 'local')) AS display_name,
+               COUNT(*) AS total_plays,
+               SUM(CASE WHEN ph.played_at >= ? THEN 1 ELSE 0 END) AS plays_7d,
+               MAX(ph.played_at) AS last_played_at
+        FROM play_history ph
+        LEFT JOIN users u ON u.id = ph.user_id
+        GROUP BY COALESCE(u.username, 'local')
+        ORDER BY total_plays DESC, username COLLATE NOCASE ASC
+        """,
+        (cutoff_7d,),
+    ).fetchall()
+
+    entries = [
+        {
+            "id": int(r["log_id"]),
+            "played_at": float(r["played_at"]),
+            "username": r["username"],
+            "display_name": r["display_name"],
+            "client": r["client"] or "",
+            "track": _row_to_track(r),
+        }
+        for r in page_rows
+    ]
+    per_user = [
+        {
+            "username": r["username"],
+            "display_name": r["display_name"],
+            "total_plays": int(r["total_plays"]),
+            "plays_7d": int(r["plays_7d"] or 0),
+            "last_played_at": float(r["last_played_at"]) if r["last_played_at"] else None,
+        }
+        for r in stat_rows
+    ]
+    return {
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "pages": max(1, (total + per_page - 1) // per_page),
+        "entries": entries,
+        "per_user": per_user,
+    }
 
 
 def get_recent_plays(

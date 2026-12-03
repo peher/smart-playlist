@@ -52,6 +52,7 @@ from .db import (
     load_tracks,
     normalize_search,
     open_db,
+    query_play_logs,
     record_play,
     save_playlist,
     star_item,
@@ -75,6 +76,7 @@ from .subsonic import (
     _find_folder_cover,
     _guess_track_number,
     _resize_cover_if_requested,
+    log_play_event,
 )
 
 UI_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_ui.html")
@@ -1467,6 +1469,39 @@ def create_server(
                     self._send_json(200, det)
                     return
 
+                if path == "/api/admin/plays":
+                    if not self._require_admin_or_solo(conn):
+                        return
+                    uname_f = (qs.get("user", [""])[0] or "").strip()
+                    q_f = (qs.get("q", [""])[0] or "").strip()
+                    pg = int(qs.get("page", ["1"])[0] or 1)
+                    pp = int(qs.get("per_page", ["50"])[0] or 50)
+                    res = query_play_logs(conn, username=uname_f, q=q_f, page=pg, per_page=pp)
+                    all_u = [u.username for u in list_users(conn)]
+                    self._send_json(
+                        200,
+                        {
+                            "total": res["total"],
+                            "page": res["page"],
+                            "per_page": res["per_page"],
+                            "pages": res["pages"],
+                            "per_user": res["per_user"],
+                            "users": all_u,
+                            "entries": [
+                                {
+                                    "id": e["id"],
+                                    "played_at": e["played_at"],
+                                    "username": e["username"],
+                                    "display_name": e["display_name"],
+                                    "client": e["client"],
+                                    "track": _track_to_dict(e["track"]),
+                                }
+                                for e in res["entries"]
+                            ],
+                        },
+                    )
+                    return
+
                 if path == "/api/scan/status":
                     self._send_json(200, scanner.status())
                     return
@@ -1801,7 +1836,8 @@ def create_server(
                         self._send_json(404, {"error": "Titre introuvable."})
                         return
                     tr_obj = _row_to_track(row)
-                    record_play(conn, track_path, user_id=user.id if user else None)
+                    if record_play(conn, track_path, user_id=user.id if user else None, client="Web", dedupe_seconds=15.0):
+                        log_play_event(user.username if user else "local", "Web", tr_obj)
                     subsonic.catalog.record_now_playing(user, tr_obj, client="Web")
                     self._send_json(200, {"ok": True})
                     return

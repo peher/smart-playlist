@@ -700,6 +700,18 @@ def main() -> None:
             rec_albs = sub_json("getAlbumList2", "type=recent&size=5")["albumList2"]["album"]
             assert rec_albs and rec_albs[0]["name"] == "Discovery"
 
+            # Admin play logs (/api/admin/plays: 403 for user, 200 for admin with Web + DSub & dedupe)
+            try:
+                op_alice.open(f"{burl}/api/admin/plays")
+                assert False, "Regular user should get 403 on /api/admin/plays"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+            admin_logs = json.loads(op_pat.open(f"{burl}/api/admin/plays").read().decode("utf-8"))
+            pat_dsub = [e for e in admin_logs["entries"] if e["username"] == "pat" and e["client"] == "DSub"]
+            alice_web = [e for e in admin_logs["entries"] if e["username"] == "alice" and e["client"] == "Web"]
+            assert len(pat_dsub) == 1, f"Expected deduplicated 1 DSub play for pat, got {pat_dsub}"
+            assert len(alice_web) == 1, alice_web
+
             assert sub_json("star", f"id={gm_id}&albumId={tostaky_id}&artistId={nd_ar['id']}")["status"] == "ok"
             st2 = sub_json("getStarred2")["starred2"]
             assert any(s["id"] == gm_id for s in st2["song"])
@@ -721,6 +733,10 @@ def main() -> None:
         finally:
             srv_auth.shutdown()
             srv_auth.server_close()
+
+        # CLI play logs check
+        p_plays = subprocess.run(base_cmd + ["plays", "--limit", "10"], capture_output=True, text=True, check=True)
+        assert "Journal des écoutes" in p_plays.stdout and "Groove Machine" in p_plays.stdout and "DSub" in p_plays.stdout
 
         # Disable/delete user CLI check
         subprocess.run(base_cmd + ["user", "disable", "bob"], capture_output=True, text=True, check=True)

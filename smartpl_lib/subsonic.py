@@ -61,6 +61,13 @@ _COVER_FILENAMES = (
 )
 
 
+def log_play_event(username: str, client: str, track: Track) -> None:
+    """Emit a structured play log line to stdout (captured by systemd/journalctl)."""
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    alb = f" [{track.album}]" if track.album else ""
+    print(f"[PLAY] {stamp} | {username} ({client or 'Web'}) -> {track.artist or '?'} — {track.title or '?'}{alb}", flush=True)
+
+
 def _short_id(prefix: str, key: str) -> str:
     digest = hashlib.sha1(key.encode("utf-8", "surrogateescape")).hexdigest()[:16]
     return f"{prefix}-{digest}"
@@ -630,8 +637,11 @@ class SubsonicDispatcher:
                 return format_subsonic_error(70, "Fichier audio introuvable.", fmt=fmt, callback=cb)
             row = conn.execute("SELECT * FROM tracks WHERE path = ?", (path,)).fetchone()
             if row and act == "stream":
+                tr_obj = _row_to_track(row)
                 client_name = self._p(params, "c", "DSub").strip() or "DSub"
-                self.catalog.record_now_playing(user, _row_to_track(row), client=client_name)
+                self.catalog.record_now_playing(user, tr_obj, client=client_name)
+                if record_play(conn, path, user_id=user.id, client=client_name, dedupe_seconds=120.0):
+                    log_play_event(user.username, client_name, tr_obj)
             fname = os.path.basename(path) if act == "download" else None
             stream_file_cb(path, act == "download", fname)
             return None
@@ -1250,17 +1260,17 @@ class SubsonicDispatcher:
         if act == "scrobble":
             ids = params.get("id", [])
             submission = self._p(params, "submission", "true").strip().lower() != "false"
+            client_name = self._p(params, "c", "DSub").strip() or "DSub"
             for sid in ids:
                 path = self.catalog.track_id_to_path.get(sid)
                 if not path:
                     continue
+                row = conn.execute("SELECT * FROM tracks WHERE path = ?", (path,)).fetchone()
                 if submission:
-                    record_play(conn, path, user_id=user.id)
-                else:
-                    row = conn.execute("SELECT * FROM tracks WHERE path = ?", (path,)).fetchone()
-                    if row:
-                        client_name = self._p(params, "c", "DSub").strip() or "DSub"
-                        self.catalog.record_now_playing(user, _row_to_track(row), client=client_name)
+                    if record_play(conn, path, user_id=user.id, client=client_name, dedupe_seconds=120.0) and row:
+                        log_play_event(user.username, client_name, _row_to_track(row))
+                elif row:
+                    self.catalog.record_now_playing(user, _row_to_track(row), client=client_name)
             return format_subsonic_response({}, fmt=fmt, callback=cb)
 
         if act == "getNowPlaying":

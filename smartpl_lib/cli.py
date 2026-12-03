@@ -33,6 +33,7 @@ from .db import (
     list_playlists,
     load_tracks,
     open_db,
+    query_play_logs,
     rename_playlist,
     save_playlist,
     sync_library,
@@ -1253,6 +1254,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="Afficher les statistiques de la base SQLite")
     sub.add_parser("playlists", help="Lister les playlists enregistrées en base")
 
+    p_plays = sub.add_parser("plays", help="Afficher le journal des écoutes (qui a écouté quoi)")
+    p_plays.add_argument("--user", default="", help="Filtrer par nom d'utilisateur")
+    p_plays.add_argument("--search", default="", help="Filtrer par artiste, titre ou album")
+    p_plays.add_argument("--limit", type=int, default=40, help="Nombre d'entrées affichées (défaut : 40)")
+
     p_bak = sub.add_parser("backup", help="Créer une sauvegarde à chaud de la base SQLite (fichier ou dossier)")
     p_bak.add_argument("destination", help="Fichier .db ou dossier de destination (ex. /stock/backups)")
 
@@ -1362,6 +1368,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
         if args.cmd == "playlists":
             print_saved_playlists(list_playlists(conn))
+            return 0
+        if args.cmd == "plays":
+            res = query_play_logs(conn, username=args.user, q=args.search, page=1, per_page=max(10, min(200, args.limit)))
+            if res["per_user"]:
+                print(bold("\n=== Résumé des écoutes par utilisateur ==="))
+                for u in res["per_user"]:
+                    last_s = fmt_date(u["last_played_at"]) if u["last_played_at"] else "-"
+                    print(f"  - {u['username']:16} : {u['total_plays']:>5} écoute(s) ({u['plays_7d']} sur 7j) — dernière : {last_s}")
+            print(bold(f"\n=== Journal des écoutes ({len(res['entries'])}/{res['total']}) ==="))
+            if not res["entries"]:
+                print(yellow("Aucune écoute enregistrée."))
+                return 0
+            header = f"{'Date':16}  {'Utilisateur':14}  {'Source':8}  {'Artiste':20}  {'Titre':28}  {'Album':20}"
+            print(cyan(header))
+            print(dim("-" * len(header)))
+            for e in res["entries"]:
+                t = e["track"]
+                print(
+                    f"{fmt_date(e['played_at']):16}  {trunc(e['username'], 14):14}  "
+                    f"{trunc(e['client'] or 'Web', 8):8}  {trunc(t.artist or '?', 20):20}  "
+                    f"{trunc(t.title or '?', 28):28}  {trunc(t.album or '-', 20):20}"
+                )
             return 0
         if args.cmd == "backup":
             try:
