@@ -1077,6 +1077,58 @@ def delete_playlist(conn: sqlite3.Connection, playlist_id: int) -> None:
     conn.commit()
 
 
+def add_tracks_to_playlist(
+    conn: sqlite3.Connection,
+    playlist_id: int,
+    track_paths: Sequence[str],
+) -> int:
+    """Append valid tracks to an existing playlist and return the number added."""
+    if not track_paths:
+        return 0
+    row = conn.execute("SELECT COALESCE(MAX(position), 0) AS mx FROM playlist_tracks WHERE playlist_id = ?", (playlist_id,)).fetchone()
+    pos = int(row["mx"]) if row else 0
+    added = 0
+    for p in track_paths:
+        exists = conn.execute("SELECT 1 FROM tracks WHERE path = ?", (p,)).fetchone()
+        if not exists:
+            continue
+        pos += 1
+        conn.execute(
+            "INSERT INTO playlist_tracks (playlist_id, position, track_path) VALUES (?, ?, ?)",
+            (playlist_id, pos, p),
+        )
+        added += 1
+    if added:
+        conn.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (time.time(), playlist_id))
+        conn.commit()
+    return added
+
+
+def remove_track_from_playlist(
+    conn: sqlite3.Connection,
+    playlist_id: int,
+    position: int,
+) -> bool:
+    """Remove a track at 1-based `position` from a playlist and re-compact positions."""
+    rows = conn.execute(
+        "SELECT position, track_path FROM playlist_tracks WHERE playlist_id = ? ORDER BY position ASC",
+        (playlist_id,),
+    ).fetchall()
+    idx = int(position) - 1
+    if idx < 0 or idx >= len(rows):
+        return False
+    remaining = [r["track_path"] for i, r in enumerate(rows) if i != idx]
+    conn.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?", (playlist_id,))
+    if remaining:
+        conn.executemany(
+            "INSERT INTO playlist_tracks (playlist_id, position, track_path) VALUES (?, ?, ?)",
+            [(playlist_id, i, p) for i, p in enumerate(remaining, 1)],
+        )
+    conn.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (time.time(), playlist_id))
+    conn.commit()
+    return True
+
+
 def get_playlist_track_paths(
     conn: sqlite3.Connection,
     exclude_playlist_ids: Optional[Sequence[int]] = None,

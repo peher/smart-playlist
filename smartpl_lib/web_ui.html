@@ -314,7 +314,52 @@ tr:hover td { background: var(--surface2); }
 .np-who .np-cli { color: var(--muted); font-weight: 500; }
 .np-track { font-size: 0.84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-sub { font-size: 0.76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gsearch-wrap { position: relative; min-width: 190px; max-width: 280px; flex: 1 1 200px; }
+.gsearch-input {
+  width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+  padding: 6px 10px 6px 28px; border-radius: 999px; font-size: 0.84rem;
+}
+.gsearch-input:focus { outline: none; border-color: var(--accent); }
+.gsearch-ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.82rem; pointer-events: none; }
+.gsearch-drop {
+  position: absolute; top: calc(100% + 6px); right: 0; width: min(460px, 92vw);
+  max-height: 70vh; overflow: auto; z-index: 220;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 8px; display: none;
+}
+.gsearch-drop.open { display: block; }
+.gsearch-sec { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); font-weight: 700; padding: 6px 8px 3px 8px; }
+.gsearch-row {
+  display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 8px; cursor: pointer;
+}
+.gsearch-row:hover { background: var(--surface2); }
+.gsearch-thumb {
+  width: 34px; height: 34px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border);
+  overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.9rem;
+}
+.gsearch-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.gsearch-meta { min-width: 0; flex: 1; }
+.gsearch-t { font-size: 0.85rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gsearch-s { font-size: 0.76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-wrap { position: relative; }
+.menu-drop {
+  position: absolute; top: calc(100% + 6px); right: 0; min-width: 220px; z-index: 220;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 6px; display: none;
+}
+.menu-drop.open { display: block; }
+.menu-item {
+  width: 100%; text-align: left; background: transparent; border: none; color: var(--text);
+  padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 0.85rem;
+  display: flex; align-items: center; gap: 8px;
+}
+.menu-item:hover { background: var(--surface2); color: var(--accent); }
+.menu-item.danger { color: var(--red); }
+.menu-item.danger:hover { background: color-mix(in srgb, var(--red) 12%, var(--surface2)); color: var(--red); }
+.menu-sep { height: 1px; background: var(--border); margin: 5px 4px; }
+.btn.active-tog { background: color-mix(in srgb, var(--accent) 22%, var(--surface2)); border-color: var(--accent); color: var(--accent); }
 @media (max-width: 720px) {
+  .gsearch-wrap { order: 3; max-width: 100%; flex-basis: 100%; }
   header { padding: 8px 12px; gap: 8px; }
   main { padding: 12px 10px 120px 10px; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
@@ -355,18 +400,27 @@ tr:hover td { background: var(--surface2); }
     <button data-tab="generator">Générateur</button>
   </nav>
   <div class="header-right">
+    <div class="gsearch-wrap" id="globalSearchWrap">
+      <span class="gsearch-ico">🔍</span>
+      <input type="text" class="gsearch-input" id="globalSearchInput" placeholder="Rechercher… (/)" autocomplete="off">
+      <div class="gsearch-drop" id="globalSearchDrop"></div>
+    </div>
     <button class="np-pill" id="npPill" title="Voir qui écoute quoi en ce moment"><span class="np-dot"></span><span id="npPillTxt">En écoute</span></button>
     <span class="pill" id="statusPill">Chargement…</span>
-    <div class="user-area" id="userArea">
-      <span class="pill" id="userPill"></span>
-      <button class="btn sm" id="usersAdminBtn" style="display:none" title="Gérer les comptes utilisateurs">Utilisateurs</button>
-      <button class="btn sm" id="myPwBtn" title="Changer mon mot de passe">Clé</button>
-      <button class="btn sm" id="logoutBtn" title="Se déconnecter">Déconnexion</button>
+    <div class="menu-wrap" id="menuWrap">
+      <button class="btn sm" id="menuBtn" title="Menu &amp; paramètres">⚙ Menu ▾</button>
+      <div class="menu-drop" id="menuDrop">
+        <button class="menu-item" id="playsAdminBtn" style="display:none">📊 Journal des écoutes</button>
+        <button class="menu-item" id="scanAdminBtn" style="display:none">⟳ Scanner la bibliothèque</button>
+        <button class="menu-item" id="usersAdminBtn" style="display:none">👥 Gérer les utilisateurs</button>
+        <div class="menu-sep" id="menuAdminSep" style="display:none"></div>
+        <button class="menu-item" id="refreshBtn">↻ Actualiser les données</button>
+        <button class="menu-item" id="themeBtn">☀️ Basculer thème clair/sombre</button>
+        <div class="menu-sep" id="menuAuthSep" style="display:none"></div>
+        <button class="menu-item" id="myPwBtn" style="display:none">🔑 Changer mon mot de passe</button>
+        <button class="menu-item danger" id="logoutBtn" style="display:none">⏻ Déconnexion</button>
+      </div>
     </div>
-    <button class="btn sm" id="playsAdminBtn" style="display:none" title="Journal des écoutes (qui a écouté quoi)">Journal</button>
-    <button class="btn sm" id="scanAdminBtn" style="display:none" title="Scanner le dossier /oeuf/mp3 (ajouts et suppressions)">⟳ Scanner</button>
-    <button class="btn sm" id="refreshBtn" title="Actualiser depuis SQLite">↻ Actualiser</button>
-    <button class="btn sm" id="themeBtn" title="Basculer clair/sombre">☀️</button>
   </div>
 </header>
 
@@ -660,12 +714,15 @@ tr:hover td { background: var(--surface2); }
     <div class="player-sub" id="playerSub">—</div>
   </div>
   <div class="player-controls">
-    <button class="btn sm" id="plPrevBtn" title="Morceau précédent">⏮</button>
-    <button class="btn sm primary" id="plPlayPauseBtn" title="Lecture / Pause">▶</button>
-    <button class="btn sm" id="plNextBtn" title="Morceau suivant">⏭</button>
+    <button class="btn sm" id="plPrevBtn" title="Morceau précédent (Shift+←)">⏮</button>
+    <button class="btn sm primary" id="plPlayPauseBtn" title="Lecture / Pause (Espace)">▶</button>
+    <button class="btn sm" id="plNextBtn" title="Morceau suivant (Shift+→)">⏭</button>
+    <button class="btn sm" id="plShuffleBtn" title="Lecture aléatoire dans la file">🔀</button>
   </div>
   <audio id="audioEl" class="player-audio" controls preload="metadata"></audio>
   <div class="player-controls">
+    <button class="btn sm" id="plFavBtn" title="Ajouter / retirer des favoris" style="display:none">♡</button>
+    <button class="btn sm" id="plAddPlBtn" title="Ajouter ce morceau à une playlist">+PL</button>
     <button class="btn sm" id="plQueueBtn" title="Afficher la file de lecture">File (0)</button>
     <button class="btn sm" id="plSimNowBtn" title="Trouver des morceaux acoustiquement similaires">Similaires</button>
     <button class="btn sm" id="plCloseBtn" title="Fermer le lecteur">✕</button>
@@ -674,6 +731,9 @@ tr:hover td { background: var(--surface2); }
 
 <div class="modal-bg" id="queueModalBg">
   <div class="modal" id="queueModal"></div>
+</div>
+<div class="modal-bg" id="addToPlModalBg">
+  <div class="modal" id="addToPlModal" style="max-width:440px"></div>
 </div>
 <div class="modal-bg" id="usersModalBg">
   <div class="modal" id="usersModal"></div>
@@ -727,7 +787,9 @@ async function api(url, opts) {
 const STATE = {
   authRequired: false,
   user: null,
+  meta: null,
   overview: null,
+  overviewLoaded: false,
   scatterPoints: [],
   playlists: [],
   selectedPlaylistId: null,
@@ -738,6 +800,9 @@ const STATE = {
   lastGenerated: null,
   queue: [],
   queueIdx: -1,
+  shuffle: false,
+  shuffleHistory: [],
+  starredSet: new Set(),
 };
 
 // Audio Player Controller
@@ -841,9 +906,69 @@ function removeFromQueue(idx) {
 $('#plQueueBtn').addEventListener('click', () => { renderQueueModal(); $('#queueModalBg').classList.add('open'); });
 $('#queueModalBg').addEventListener('click', ev => { if (ev.target === $('#queueModalBg')) $('#queueModalBg').classList.remove('open'); });
 
+function updatePlayerFavBtn() {
+  const btn = $('#plFavBtn');
+  if (!btn) return;
+  const cur = STATE.queue[STATE.queueIdx];
+  if (!STATE.user || !cur) {
+    btn.style.display = 'none';
+    return;
+  }
+  btn.style.display = '';
+  const on = STATE.starredSet.has(cur.path);
+  btn.textContent = on ? '♥' : '♡';
+  btn.style.color = on ? 'var(--rose)' : '';
+}
+
+function updateMediaSession(t) {
+  if (!('mediaSession' in navigator) || !t) return;
+  try {
+    const covAbs = `${window.location.origin}/api/cover?path=${encodeURIComponent(t.path)}&size=512`;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.title || '(Sans titre)',
+      artist: t.artist || '',
+      album: t.album || '',
+      artwork: [{ src: covAbs, sizes: '512x512', type: 'image/jpeg' }],
+    });
+    navigator.mediaSession.setActionHandler('play', () => audioEl.play().catch(() => {}));
+    navigator.mediaSession.setActionHandler('pause', () => audioEl.pause());
+    navigator.mediaSession.setActionHandler('previoustrack', () => $('#plPrevBtn').click());
+    navigator.mediaSession.setActionHandler('nexttrack', () => $('#plNextBtn').click());
+    navigator.mediaSession.setActionHandler('seekto', details => {
+      if (details && typeof details.seekTime === 'number' && isFinite(details.seekTime)) {
+        audioEl.currentTime = details.seekTime;
+      }
+    });
+  } catch {}
+}
+
+function nextTrackIndex() {
+  if (!STATE.queue.length) return -1;
+  if (!STATE.shuffle) {
+    return STATE.queueIdx + 1 < STATE.queue.length ? STATE.queueIdx + 1 : -1;
+  }
+  if (STATE.queue.length === 1) return -1;
+  const recent = new Set(STATE.shuffleHistory.slice(-Math.min(STATE.queue.length - 1, 20)));
+  recent.add(STATE.queueIdx);
+  let cands = [];
+  for (let i = 0; i < STATE.queue.length; i++) {
+    if (!recent.has(i)) cands.push(i);
+  }
+  if (!cands.length) {
+    for (let i = 0; i < STATE.queue.length; i++) {
+      if (i !== STATE.queueIdx) cands.push(i);
+    }
+  }
+  return cands[Math.floor(Math.random() * cands.length)];
+}
+
 function startCurrentTrack() {
   const t = STATE.queue[STATE.queueIdx];
   if (!t) return;
+  if (STATE.shuffleHistory[STATE.shuffleHistory.length - 1] !== STATE.queueIdx) {
+    STATE.shuffleHistory.push(STATE.queueIdx);
+    if (STATE.shuffleHistory.length > 100) STATE.shuffleHistory.shift();
+  }
   $('#playerBar').classList.add('open');
   $('#playerTitle').textContent = t.title || '(Sans titre)';
   const keyTxt = t.key_name ? ` • ${t.key_name} (${t.camelot})` : '';
@@ -855,7 +980,10 @@ function startCurrentTrack() {
   cov.innerHTML = '♪';
   const img = new Image();
   img.onload = () => { cov.innerHTML = ''; cov.appendChild(img); };
-  img.src = `/api/cover?path=${encodeURIComponent(t.path)}`;
+  img.src = `/api/cover?path=${encodeURIComponent(t.path)}&size=160`;
+
+  updatePlayerFavBtn();
+  updateMediaSession(t);
 
   audioEl.src = `/api/audio?path=${encodeURIComponent(t.path)}`;
   fetch('/api/play', {
@@ -876,8 +1004,9 @@ function highlightPlayingRows() {
 audioEl.addEventListener('play', () => { $('#plPlayPauseBtn').textContent = '⏸'; });
 audioEl.addEventListener('pause', () => { $('#plPlayPauseBtn').textContent = '▶'; });
 audioEl.addEventListener('ended', () => {
-  if (STATE.queueIdx + 1 < STATE.queue.length) {
-    STATE.queueIdx++;
+  const nxt = nextTrackIndex();
+  if (nxt >= 0) {
+    STATE.queueIdx = nxt;
     startCurrentTrack();
   }
 });
@@ -888,10 +1017,44 @@ $('#plPlayPauseBtn').addEventListener('click', () => {
 });
 $('#plPrevBtn').addEventListener('click', () => {
   if (audioEl.currentTime > 3) { audioEl.currentTime = 0; return; }
+  if (STATE.shuffle && STATE.shuffleHistory.length > 1) {
+    STATE.shuffleHistory.pop();
+    STATE.queueIdx = STATE.shuffleHistory.pop();
+    startCurrentTrack();
+    return;
+  }
   if (STATE.queueIdx > 0) { STATE.queueIdx--; startCurrentTrack(); }
 });
 $('#plNextBtn').addEventListener('click', () => {
-  if (STATE.queueIdx + 1 < STATE.queue.length) { STATE.queueIdx++; startCurrentTrack(); }
+  const nxt = nextTrackIndex();
+  if (nxt >= 0) { STATE.queueIdx = nxt; startCurrentTrack(); }
+});
+$('#plShuffleBtn').addEventListener('click', () => {
+  STATE.shuffle = !STATE.shuffle;
+  $('#plShuffleBtn').classList.toggle('active-tog', STATE.shuffle);
+  toast(STATE.shuffle ? 'Lecture aléatoire activée.' : 'Lecture aléatoire désactivée.');
+});
+$('#plFavBtn').addEventListener('click', async () => {
+  const cur = STATE.queue[STATE.queueIdx];
+  if (!cur || !STATE.user) return;
+  const on = STATE.starredSet.has(cur.path);
+  try {
+    if (on) {
+      await api(`/api/star?item_type=track&item_key=${encodeURIComponent(cur.path)}`, { method: 'DELETE' });
+      STATE.starredSet.delete(cur.path);
+    } else {
+      await api('/api/star', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ item_type: 'track', item_key: cur.path }),
+      });
+      STATE.starredSet.add(cur.path);
+    }
+    updatePlayerFavBtn();
+  } catch (e) { toast(e.message, true); }
+});
+$('#plAddPlBtn').addEventListener('click', () => {
+  const cur = STATE.queue[STATE.queueIdx];
+  if (cur) openAddToPlaylistModal([cur], `${cur.artist} — ${cur.title}`);
 });
 $('#plSimNowBtn').addEventListener('click', () => {
   const cur = STATE.queue[STATE.queueIdx];
@@ -909,26 +1072,77 @@ $('#plCloseBtn').addEventListener('click', () => {
   }).then(() => loadNowPlaying()).catch(() => {});
 });
 
-// Navigation & Theme
+// Header Menu dropdown & Navigation & Theme
+function closeHeaderMenu() { $('#menuDrop').classList.remove('open'); }
+$('#menuBtn').addEventListener('click', ev => {
+  ev.stopPropagation();
+  $('#menuDrop').classList.toggle('open');
+});
+document.addEventListener('click', ev => {
+  if (!$('#menuWrap').contains(ev.target)) closeHeaderMenu();
+  if (!$('#globalSearchWrap').contains(ev.target)) $('#globalSearchDrop').classList.remove('open');
+});
+
 $$('nav button').forEach(btn => btn.addEventListener('click', () => {
   $$('nav button').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   $$('.tab').forEach(t => t.classList.remove('active'));
   $(`#tab-${btn.dataset.tab}`).classList.add('active');
-  if (btn.dataset.tab === 'overview') drawScatter();
+  if (btn.dataset.tab === 'overview') {
+    if (!STATE.overviewLoaded) loadOverview().catch(e => toast(e.message, true));
+    else drawScatter();
+  }
   if (btn.dataset.tab === 'library' && !STATE.libLoaded) openLibraryView(STATE.libView || 'albums');
   if (btn.dataset.tab === 'explorer' && !$('#exBody').children.length) loadTracks();
   if (btn.dataset.tab === 'playlists') loadPlaylists();
 }));
 
 $('#themeBtn').addEventListener('click', () => {
+  closeHeaderMenu();
   const html = document.documentElement;
   const light = html.dataset.theme === 'dark';
   html.dataset.theme = light ? 'light' : 'dark';
-  $('#themeBtn').textContent = light ? '🌙' : '☀️';
-  drawScatter();
+  $('#themeBtn').textContent = light ? '🌙 Passer en mode sombre' : '☀️ Passer en mode clair';
+  if (STATE.overviewLoaded) drawScatter();
 });
-$('#refreshBtn').addEventListener('click', () => initAll());
+$('#refreshBtn').addEventListener('click', () => {
+  closeHeaderMenu();
+  STATE.overviewLoaded = false;
+  initAll().then(() => {
+    const activeTab = $('nav button.active');
+    if (activeTab && activeTab.dataset.tab === 'overview') loadOverview();
+  });
+});
+
+// Global keyboard shortcuts (Space, Shift+Left/Right, /, Ctrl+K, Escape)
+document.addEventListener('keydown', ev => {
+  const tag = (ev.target && ev.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (ev.target && ev.target.isContentEditable);
+  if (ev.key === 'Escape') {
+    closeHeaderMenu();
+    $('#globalSearchDrop').classList.remove('open');
+    $$('.modal-bg.open').forEach(m => m.classList.remove('open'));
+    return;
+  }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+    ev.preventDefault();
+    $('#globalSearchInput').focus();
+    $('#globalSearchInput').select();
+    return;
+  }
+  if (typing) return;
+  if (ev.key === '/') {
+    ev.preventDefault();
+    $('#globalSearchInput').focus();
+  } else if (ev.code === 'Space' && audioEl.src) {
+    ev.preventDefault();
+    $('#plPlayPauseBtn').click();
+  } else if ((ev.shiftKey && ev.key === 'ArrowRight') || ev.key.toLowerCase() === 'n') {
+    if (audioEl.src) $('#plNextBtn').click();
+  } else if ((ev.shiftKey && ev.key === 'ArrowLeft') || ev.key.toLowerCase() === 'p') {
+    if (audioEl.src) $('#plPrevBtn').click();
+  }
+});
 
 // SVG Helpers
 function renderHistogram(el, items, color = 'var(--accent)') {
@@ -1194,10 +1408,24 @@ async function openSimilarModal(path) {
 }
 $('#simModalBg').addEventListener('click', ev => { if (ev.target === $('#simModalBg')) $('#simModalBg').classList.remove('open'); });
 
-// Load Overview
+// Fast startup metadata (avoids loading heavy dashboard charts until Tableau de bord is opened)
+async function loadMeta() {
+  const data = await api('/api/meta');
+  STATE.meta = data;
+  const st = data.stats;
+  const pctAn = st.total ? (st.analyzed * 100 / st.total) : 0;
+  $('#statusPill').textContent = `${st.analyzed.toLocaleString('fr-FR')} / ${st.total.toLocaleString('fr-FR')} (${pctAn.toFixed(0)}%)`;
+  const curG = $('#exGenre').value;
+  $('#exGenre').innerHTML = '<option value="">Tous les genres</option>' + data.genres.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+  $('#exGenre').value = curG;
+  $('#gMood').innerHTML = data.moods.map(m => `<option value="${esc(m.key)}">${esc(m.label)} — ${esc(m.description)}</option>`).join('');
+}
+
+// Load Overview (lazy-loaded when Tableau de bord is opened)
 async function loadOverview() {
   const data = await api('/api/overview');
   STATE.overview = data;
+  STATE.overviewLoaded = true;
   const st = data.stats;
   const pctAn = st.total ? (st.analyzed * 100 / st.total) : 0;
   const pctV2 = st.total ? (st.analyzed_v2 * 100 / st.total) : 0;
@@ -1313,6 +1541,7 @@ async function loadTracks() {
       <td><span class="row-actions">
         <button class="btn sm play-btn" onclick="playQueue(STATE.exTracks, ${i})" title="Écouter">▶</button>
         <button class="btn sm play-btn" onclick="addToQueue(STATE.exTracks[${i}])" title="Ajouter à la file de lecture">+</button>
+        <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.exTracks[${i}]], STATE.exTracks[${i}].artist + ' — ' + STATE.exTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
       </span></td>
       <td><b>${esc(t.artist)}</b></td>
       <td>${star}${esc(t.title)}</td>
@@ -1397,6 +1626,12 @@ async function selectPlaylist(id) {
   } : null;
 
   STATE.plDetailTracks = d.tracks;
+  const visBadge = p.is_public === false
+    ? '<span class="badge min" title="Visible uniquement par vous et les admins">🔒 Privée</span>'
+    : '<span class="badge maj" title="Visible par tous les utilisateurs">🌐 Publique</span>';
+  const ownerNote = p.owner_name ? ` • par <b>${esc(p.owner_name)}</b>` : '';
+  const canEdit = p.can_edit !== false;
+
   const rows = d.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.plDetailTracks, ${i})" title="Écouter à partir de cette piste">▶</button>
@@ -1410,13 +1645,8 @@ async function selectPlaylist(id) {
     <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
     <td class="num">${t.analyzed ? t.energy.toFixed(2) : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
+    ${canEdit ? `<td><button class="btn sm danger" onclick="removeTrackFromPlaylistUI(${p.id}, ${i+1})" title="Retirer cette piste de la playlist">✕</button></td>` : ''}
   </tr>`).join('');
-
-  const visBadge = p.is_public === false
-    ? '<span class="badge min" title="Visible uniquement par vous et les admins">🔒 Privée</span>'
-    : '<span class="badge maj" title="Visible par tous les utilisateurs">🌐 Publique</span>';
-  const ownerNote = p.owner_name ? ` • par <b>${esc(p.owner_name)}</b>` : '';
-  const canEdit = p.can_edit !== false;
 
   $('#plDetail').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
@@ -1432,6 +1662,7 @@ async function selectPlaylist(id) {
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=1" download>↓ M3U8 (relatif)</a>
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=0" download>↓ M3U8 (absolu)</a>
         <button class="btn sm" id="plRadioBtn">Créer similaire</button>
+        ${canEdit ? '<button class="btn sm" id="plRenBtn">Renommer</button>' : ''}
         ${(STATE.authRequired && canEdit) ? `<button class="btn sm" id="plVisBtn">${p.is_public === false ? '🌐 Rendre publique' : '🔒 Rendre privée'}</button>` : ''}
         ${canEdit ? '<button class="btn sm danger" id="plDelBtn">Supprimer</button>' : ''}
       </div>
@@ -1450,7 +1681,7 @@ async function selectPlaylist(id) {
       ${d.top_genres.map(g => `<span class="pill">${esc(g.genre)} : ${g.count}</span>`).join('')}
     </div>
     <div class="scroll-x"><table>
-      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th>${canEdit ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   `;
@@ -1464,6 +1695,20 @@ async function selectPlaylist(id) {
     updateGenFields();
     $('#gSeedPlaylist').value = String(p.id);
     $$('nav button').find(b => b.dataset.tab === 'generator').click();
+  });
+  const renBtn = $('#plRenBtn');
+  if (renBtn) renBtn.addEventListener('click', async () => {
+    const nn = prompt('Nouveau nom pour la playlist :', p.name);
+    if (!nn || nn.trim() === p.name) return;
+    try {
+      await api(`/api/playlists/${p.id}/rename`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name: nn.trim() }),
+      });
+      toast(`Playlist renommée en « ${nn.trim()} ».`);
+      await loadPlaylists();
+      selectPlaylist(p.id);
+    } catch (e) { toast(e.message, true); }
   });
   const visBtn = $('#plVisBtn');
   if (visBtn) visBtn.addEventListener('click', async () => {
@@ -1615,17 +1860,25 @@ function hideLoginOverlay() {
 }
 
 function renderAuthHeader() {
-  const area = $('#userArea');
   const isAdminOrSolo = !STATE.authRequired || (STATE.user && STATE.user.is_admin);
+  const loggedIn = Boolean(STATE.authRequired && STATE.user);
+  const isAdmin = Boolean(loggedIn && STATE.user.is_admin);
+
   $('#scanAdminBtn').style.display = isAdminOrSolo ? '' : 'none';
   $('#playsAdminBtn').style.display = isAdminOrSolo ? '' : 'none';
-  if (!STATE.authRequired || !STATE.user) {
-    area.classList.remove('open');
-    return;
+  $('#usersAdminBtn').style.display = isAdmin ? '' : 'none';
+  $('#menuAdminSep').style.display = (isAdminOrSolo || isAdmin) ? '' : 'none';
+
+  $('#menuAuthSep').style.display = loggedIn ? '' : 'none';
+  $('#myPwBtn').style.display = loggedIn ? '' : 'none';
+  $('#logoutBtn').style.display = loggedIn ? '' : 'none';
+
+  if (loggedIn) {
+    $('#menuBtn').textContent = `👤 ${STATE.user.display_name || STATE.user.username} ▾`;
+  } else {
+    $('#menuBtn').textContent = '⚙ Menu ▾';
   }
-  area.classList.add('open');
-  $('#userPill').textContent = `👤 ${STATE.user.display_name || STATE.user.username}${STATE.user.is_admin ? ' (admin)' : ''}`;
-  $('#usersAdminBtn').style.display = STATE.user.is_admin ? '' : 'none';
+  updatePlayerFavBtn();
 }
 
 $('#loginForm').addEventListener('submit', async ev => {
@@ -1652,14 +1905,17 @@ $('#loginForm').addEventListener('submit', async ev => {
 });
 
 $('#logoutBtn').addEventListener('click', async () => {
+  closeHeaderMenu();
   try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
   STATE.user = null;
+  STATE.starredSet = new Set();
   audioEl.pause();
   renderAuthHeader();
   showLoginOverlay();
 });
 
 $('#myPwBtn').addEventListener('click', () => {
+  closeHeaderMenu();
   $('#pwModal').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
       <h2 style="margin:0">Changer mon mot de passe</h2>
@@ -1774,7 +2030,7 @@ async function adminDelUser(uid, uname) {
     openUsersModal();
   } catch (e) { toast(e.message, true); }
 }
-$('#usersAdminBtn').addEventListener('click', () => openUsersModal().catch(e => toast(e.message, true)));
+$('#usersAdminBtn').addEventListener('click', () => { closeHeaderMenu(); openUsersModal().catch(e => toast(e.message, true)); });
 $('#usersModalBg').addEventListener('click', ev => { if (ev.target === $('#usersModalBg')) $('#usersModalBg').classList.remove('open'); });
 
 // Admin Library Scanner modal
@@ -1883,6 +2139,7 @@ async function startLibraryScan(tagsOnly) {
 }
 
 $('#scanAdminBtn').addEventListener('click', async () => {
+  closeHeaderMenu();
   $('#scanModalBg').classList.add('open');
   await pollScanStatus();
 });
@@ -1973,6 +2230,7 @@ async function loadPlayLogsModal(page = 1) {
 }
 
 $('#playsAdminBtn').addEventListener('click', () => {
+  closeHeaderMenu();
   $('#playsModalBg').classList.add('open');
   loadPlayLogsModal(1).catch(e => toast(e.message, true));
 });
@@ -1980,7 +2238,16 @@ $('#playsModalBg').addEventListener('click', ev => { if (ev.target === $('#plays
 
 async function loadAppData() {
   try {
-    await Promise.all([loadOverview(), loadPlaylists()]);
+    const jobs = [loadMeta(), loadPlaylists()];
+    if (STATE.user) {
+      jobs.push(
+        api('/api/starred').then(st => {
+          STATE.starredSet = new Set(st.track_paths || []);
+          updatePlayerFavBtn();
+        }).catch(() => {})
+      );
+    }
+    await Promise.all(jobs);
     updateGenFields();
     openLibraryView(STATE.libView || 'albums');
   } catch (e) {
@@ -2070,7 +2337,7 @@ async function quickPlayAlbum(artist, album) {
 
 async function loadLibraryAlbums(page = 1) {
   STATE.libAlbumsPage = page;
-  const genres = (STATE.overview && STATE.overview.genres) || [];
+  const genres = (STATE.meta && STATE.meta.genres) || (STATE.overview && STATE.overview.genres) || [];
   $('#libToolbar').innerHTML = `
     <div class="filter-bar">
       <input type="text" id="libAlbQ" value="${esc(STATE.libAlbumsQ)}" placeholder="Rechercher un album ou un artiste…">
@@ -2180,6 +2447,7 @@ async function openAlbumDetail(artist, album) {
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})" title="Écouter">▶</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])" title="Ajouter à la file">+</button>
+      <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.libDetailTracks[${i}]], STATE.libDetailTracks[${i}].artist + ' — ' + STATE.libDetailTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
     </span></td>
     <td class="num">${t.track_num || (i + 1)}</td>
     <td>${esc(t.title)} ${(t.playlists && t.playlists.length) ? `<span class="pl-star" title="Dans : ${esc(t.playlists.join(', '))}">★</span>` : ''}</td>
@@ -2207,6 +2475,7 @@ async function openAlbumDetail(artist, album) {
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary sm" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Lire l'album</button>
           <button class="btn sm" onclick="STATE.libDetailTracks.forEach(t => addToQueue(t))">+ Ajouter à la file</button>
+          <button class="btn sm" onclick="openAddToPlaylistModal(STATE.libDetailTracks, decodeURIComponent('${encArg(det.artist + ' — ' + det.album)}'))">+ Ajouter à une playlist</button>
           ${STATE.user ? `<button class="btn sm" id="albStarBtn" onclick="toggleStar('album', decodeURIComponent('${alKeyEnc}'), this, true)">${det.starred ? '♥ Dans mes favoris' : '♡ Ajouter aux favoris'}</button>` : ''}
         </div>
       </div>
@@ -2257,6 +2526,7 @@ async function toggleStar(itemType, itemKey, btnEl, isTextBtn = false) {
   try {
     if (isOn) {
       await api(`/api/star?item_type=${encodeURIComponent(itemType)}&item_key=${encodeURIComponent(itemKey)}`, { method: 'DELETE' });
+      if (itemType === 'track') { STATE.starredSet.delete(itemKey); updatePlayerFavBtn(); }
       if (isTextBtn) btnEl.textContent = '♡ Ajouter aux favoris';
       else btnEl.classList.remove('on');
     } else {
@@ -2264,6 +2534,7 @@ async function toggleStar(itemType, itemKey, btnEl, isTextBtn = false) {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ item_type: itemType, item_key: itemKey }),
       });
+      if (itemType === 'track') { STATE.starredSet.add(itemKey); updatePlayerFavBtn(); }
       if (isTextBtn) btnEl.textContent = itemType === 'artist' ? '♥ Artiste favori' : '♥ Dans mes favoris';
       else btnEl.classList.add('on');
     }
@@ -2397,6 +2668,157 @@ function startNowPlayingPolling() {
   _npTimer = setInterval(() => {
     if (document.visibilityState === 'visible') loadNowPlaying();
   }, 15000);
+}
+
+// --- Add to Playlist modal & Playlist Track Removal ---
+STATE.addPlPendingPaths = [];
+
+function openAddToPlaylistModal(tracks, label = '') {
+  if (!tracks || !tracks.length) return;
+  STATE.addPlPendingPaths = tracks.map(t => t.path);
+  const editable = (STATE.playlists || []).filter(p => p.can_edit !== false);
+  const cmpAlpha = (a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' });
+  editable.sort(cmpAlpha);
+
+  const listHtml = editable.map(p => `
+    <button class="menu-item" style="justify-content:space-between;border:1px solid var(--border);margin-bottom:5px" onclick="confirmAddToPlaylist(${p.id}, '${encArg(p.name)}')">
+      <span>${p.is_public === false ? '🔒 ' : ''}${esc(p.name)}</span>
+      <span style="font-size:0.78rem;color:var(--muted)">${p.track_count} titres</span>
+    </button>
+  `).join('') || '<div style="color:var(--muted);font-size:0.85rem;margin-bottom:10px">Aucune playlist modifiable. Créez-en une ci-dessous :</div>';
+
+  $('#addToPlModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h2 style="margin:0;font-size:1.08rem">Ajouter à une playlist</h2>
+      <button class="btn sm" onclick="$('#addToPlModalBg').classList.remove('open')">Fermer</button>
+    </div>
+    <div style="font-size:0.82rem;color:var(--muted);margin-bottom:10px">
+      ${tracks.length} titre${tracks.length > 1 ? 's' : ''}${label ? ` : <b>${esc(label)}</b>` : ''}
+    </div>
+    <div style="max-height:42vh;overflow:auto;margin-bottom:12px">${listHtml}</div>
+    <div style="border-top:1px solid var(--border);padding-top:10px">
+      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:6px;font-weight:600">Ou créer une nouvelle playlist :</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <input type="text" id="newPlQuickName" placeholder="Nom de la playlist…" style="flex:1;min-width:140px">
+        ${STATE.authRequired ? '<label style="font-size:0.8rem;display:flex;align-items:center;gap:4px"><input type="checkbox" id="newPlQuickPub" checked> Publique</label>' : ''}
+        <button class="btn sm primary" id="newPlQuickBtn">Créer &amp; ajouter</button>
+      </div>
+    </div>
+  `;
+  $('#addToPlModalBg').classList.add('open');
+  $('#newPlQuickBtn').addEventListener('click', async () => {
+    const name = ($('#newPlQuickName').value || '').trim();
+    if (!name) return toast('Indiquez un nom de playlist.', true);
+    try {
+      const saved = await api('/api/playlists/save', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          name, kind: 'custom', order_mode: 'manual', params: {},
+          is_public: $('#newPlQuickPub') ? $('#newPlQuickPub').checked : true,
+          track_paths: STATE.addPlPendingPaths,
+        }),
+      });
+      $('#addToPlModalBg').classList.remove('open');
+      toast(`Playlist « ${saved.name} » créée (${saved.track_count} titre(s)).`);
+      loadPlaylists();
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+async function confirmAddToPlaylist(plId, encodedName) {
+  const plName = decodeURIComponent(encodedName);
+  try {
+    const res = await api(`/api/playlists/${plId}/tracks/add`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ track_paths: STATE.addPlPendingPaths }),
+    });
+    $('#addToPlModalBg').classList.remove('open');
+    toast(`+${res.added} titre(s) ajouté(s) à « ${plName} » (${res.track_count} au total).`);
+    loadPlaylists();
+    if (STATE.selectedPlaylistId === plId) selectPlaylist(plId);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function removeTrackFromPlaylistUI(plId, position) {
+  try {
+    await api(`/api/playlists/${plId}/tracks/remove`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ position }),
+    });
+    toast('Piste retirée de la playlist.');
+    await loadPlaylists();
+    selectPlaylist(plId);
+  } catch (e) { toast(e.message, true); }
+}
+
+$('#addToPlModalBg').addEventListener('click', ev => { if (ev.target === $('#addToPlModalBg')) $('#addToPlModalBg').classList.remove('open'); });
+
+// --- Global Instant Search (Header) ---
+let _gsTimer = null;
+STATE.gsTracks = [];
+
+$('#globalSearchInput').addEventListener('input', () => {
+  const q = $('#globalSearchInput').value.trim();
+  clearTimeout(_gsTimer);
+  if (q.length < 2) {
+    $('#globalSearchDrop').classList.remove('open');
+    return;
+  }
+  _gsTimer = setTimeout(() => runGlobalSearch(q), 180);
+});
+$('#globalSearchInput').addEventListener('focus', () => {
+  if ($('#globalSearchInput').value.trim().length >= 2 && $('#globalSearchDrop').innerHTML) {
+    $('#globalSearchDrop').classList.add('open');
+  }
+});
+
+async function runGlobalSearch(q) {
+  try {
+    const data = await api(`/api/search?q=${encodeURIComponent(q)}&limit=6`);
+    STATE.gsTracks = data.tracks || [];
+    const drop = $('#globalSearchDrop');
+    let html = '';
+    if (data.artists && data.artists.length) {
+      html += '<div class="gsearch-sec">Artistes</div>' + data.artists.map(a => {
+        const ae = encArg(a.artist);
+        return `<div class="gsearch-row" onclick="jumpToArtist('${ae}')">
+          <div class="gsearch-thumb" style="border-radius:50%"><img src="/api/cover?path=${encodeURIComponent(a.cover_path)}&size=96" alt="" onerror="this.remove()"></div>
+          <div class="gsearch-meta"><div class="gsearch-t">${esc(a.artist)}</div><div class="gsearch-s">${a.album_count} album(s) • ${a.track_count} titres</div></div>
+        </div>`;
+      }).join('');
+    }
+    if (data.albums && data.albums.length) {
+      html += '<div class="gsearch-sec">Albums</div>' + data.albums.map(a => {
+        const ae = encArg(a.artist), ale = encArg(a.album);
+        return `<div class="gsearch-row" onclick="jumpToAlbum('${ae}', '${ale}')">
+          <div class="gsearch-thumb"><img src="/api/cover?path=${encodeURIComponent(a.cover_path)}&size=96" alt="" onerror="this.remove()"></div>
+          <div class="gsearch-meta"><div class="gsearch-t">${esc(a.album)}</div><div class="gsearch-s">${esc(a.artist)}${a.year ? ' • ' + a.year : ''}</div></div>
+        </div>`;
+      }).join('');
+    }
+    if (STATE.gsTracks.length) {
+      html += '<div class="gsearch-sec">Titres</div>' + STATE.gsTracks.map((t, i) => `
+        <div class="gsearch-row" onclick="playQueue(STATE.gsTracks, ${i});$('#globalSearchDrop').classList.remove('open')">
+          <div class="gsearch-thumb"><img src="/api/cover?path=${encodeURIComponent(t.path)}&size=96" alt="" onerror="this.remove()"></div>
+          <div class="gsearch-meta"><div class="gsearch-t">${esc(t.title)}</div><div class="gsearch-s">${esc(t.artist)}${t.album ? ' — ' + esc(t.album) : ''}</div></div>
+          <button class="btn sm play-btn" onclick="event.stopPropagation();addToQueue(STATE.gsTracks[${i}])" title="Ajouter à la file">+</button>
+          <button class="btn sm play-btn" onclick="event.stopPropagation();openAddToPlaylistModal([STATE.gsTracks[${i}]], STATE.gsTracks[${i}].artist + ' — ' + STATE.gsTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
+        </div>`).join('');
+    }
+    drop.innerHTML = html || '<div style="padding:12px;text-align:center;color:var(--muted);font-size:0.84rem">Aucun résultat</div>';
+    drop.classList.add('open');
+  } catch {}
+}
+
+function jumpToArtist(artEnc) {
+  $('#globalSearchDrop').classList.remove('open');
+  $$('nav button').find(b => b.dataset.tab === 'library').click();
+  openArtistDetail(decodeURIComponent(artEnc));
+}
+function jumpToAlbum(artEnc, albEnc) {
+  $('#globalSearchDrop').classList.remove('open');
+  $$('nav button').find(b => b.dataset.tab === 'library').click();
+  openAlbumDetail(decodeURIComponent(artEnc), decodeURIComponent(albEnc));
 }
 
 initAll().then(() => startNowPlayingPolling());

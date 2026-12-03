@@ -381,11 +381,15 @@ class SubsonicDispatcher:
         db_path: str,
         library_dir: str,
         extract_cover_fn: Callable[[str], Optional[Tuple[str, bytes]]],
+        get_analyzed_tracks_fn: Optional[Callable[[sqlite3.Connection], List[Track]]] = None,
+        load_cover_fn: Optional[Callable[[str, Optional[int]], Optional[Tuple[str, bytes, str]]]] = None,
     ) -> None:
         self.db_path = db_path
         self.library_dir = os.path.abspath(library_dir)
         self.catalog = SubsonicCatalog(self.library_dir)
         self._extract_cover_fn = extract_cover_fn
+        self._get_analyzed_tracks_fn = get_analyzed_tracks_fn
+        self._load_cover_fn = load_cover_fn
 
     def _p(self, params: Dict[str, List[str]], key: str, default: str = "") -> str:
         vals = params.get(key)
@@ -652,10 +656,18 @@ class SubsonicDispatcher:
             mp3_path = self._resolve_cover_path(conn, cid)
             if not mp3_path or not os.path.isfile(mp3_path):
                 return format_subsonic_error(70, "Pochette introuvable.", fmt=fmt, callback=cb)
+            req_size = size if size > 0 else None
+            if self._load_cover_fn is not None:
+                loaded = self._load_cover_fn(mp3_path, req_size)
+                if not loaded:
+                    return format_subsonic_error(70, "Aucune pochette disponible.", fmt=fmt, callback=cb)
+                mime, data, etag = loaded
+                send_bytes_cb(200, mime, data, {"Cache-Control": "public, max-age=86400", "ETag": etag})
+                return None
             art = self._extract_cover_fn(mp3_path) or _find_folder_cover(mp3_path)
             if not art:
                 return format_subsonic_error(70, "Aucune pochette disponible.", fmt=fmt, callback=cb)
-            mime, data = _resize_cover_if_requested(art[0], art[1], size if size > 0 else None)
+            mime, data = _resize_cover_if_requested(art[0], art[1], req_size)
             send_bytes_cb(200, mime, data, {"Cache-Control": "public, max-age=86400"})
             return None
 
@@ -1361,7 +1373,11 @@ class SubsonicDispatcher:
         if not analyzed_seeds:
             return []
         seed_paths = {s.path for s in seeds}
-        all_analyzed = load_tracks(conn, analyzed_only=True)
+        all_analyzed = (
+            self._get_analyzed_tracks_fn(conn)
+            if self._get_analyzed_tracks_fn is not None
+            else load_tracks(conn, analyzed_only=True)
+        )
         # Sample up to 12 seeds if artist/album has many tracks to stay super snappy
         ref_seeds = analyzed_seeds[:12]
         scored: List[Tuple[float, Track]] = []

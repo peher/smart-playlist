@@ -401,7 +401,33 @@ def main() -> None:
             me_solo = json.loads(urllib.request.urlopen(f"{base_url}/api/auth/me").read().decode("utf-8"))
             assert me_solo["auth_required"] is False and me_solo["authenticated"] is True
 
-            # Library visual browser APIs (/api/albums, /api/album, /api/artists, /api/artist)
+            # Library visual browser APIs (/api/albums, /api/album, /api/artists, /api/artist, /api/meta, /api/search, gzip, ETag 304)
+            import gzip as _gzip
+            meta_res = json.loads(urllib.request.urlopen(f"{base_url}/api/meta").read().decode("utf-8"))
+            assert meta_res["stats"]["total"] == 8 and len(meta_res["genres"]) >= 4
+
+            srch_res = json.loads(urllib.request.urlopen(f"{base_url}/api/search?q=noir").read().decode("utf-8"))
+            assert len(srch_res["artists"]) == 1 and len(srch_res["albums"]) == 1 and len(srch_res["tracks"]) == 2
+
+            req_gz = urllib.request.Request(f"{base_url}/", headers={"Accept-Encoding": "gzip"})
+            with urllib.request.urlopen(req_gz) as r_gz:
+                assert r_gz.headers.get("Content-Encoding") == "gzip"
+                raw_html = _gzip.decompress(r_gz.read()).decode("utf-8")
+                assert "globalSearchInput" in raw_html
+
+            with urllib.request.urlopen(f"{base_url}/api/cover?path={urllib.request.quote(gm_path)}&size=120") as r_cov1:
+                etag_v = r_cov1.headers.get("ETag")
+                assert etag_v
+            req_304 = urllib.request.Request(
+                f"{base_url}/api/cover?path={urllib.request.quote(gm_path)}&size=120",
+                headers={"If-None-Match": etag_v},
+            )
+            try:
+                urllib.request.urlopen(req_304)
+                assert False, "Expected 304 Not Modified for matching ETag"
+            except urllib.error.HTTPError as he:
+                assert he.code == 304
+
             albs_res = json.loads(urllib.request.urlopen(f"{base_url}/api/albums?sort=artist").read().decode("utf-8"))
             assert albs_res["total"] == 7 and len(albs_res["albums"]) == 7, albs_res
             alb_det = json.loads(
@@ -553,7 +579,31 @@ def main() -> None:
             except urllib.error.HTTPError as he:
                 assert he.code == 403
 
-            # Bob cannot delete Alice's playlist (403)
+            # Playlist editing APIs (add track, remove track, rename + ACL 403 for Bob)
+            bp_path = by_title["Bass Pulse"].path
+            add_r = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/playlists/{priv_pl['id']}/tracks/add",
+                data=json.dumps({"track_paths": [bp_path]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert add_r["added"] == 1 and add_r["track_count"] == 2
+            ren_r = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/playlists/{priv_pl['id']}/rename",
+                data=json.dumps({"name": "Alice Privée 2"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert ren_r["name"] == "Alice Privée 2"
+            rem_r = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/playlists/{priv_pl['id']}/tracks/remove",
+                data=json.dumps({"position": 2}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert rem_r["track_count"] == 1
+
+            # Bob cannot delete or edit Alice's playlist (403)
             try:
                 op_bob.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
                 assert False, "Bob should get 403 deleting Alice playlist"

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import os
 import re
 import sqlite3
+import tempfile
 import threading
 import urllib.parse
 import webbrowser
@@ -41,6 +44,7 @@ from .db import (
     DEFAULT_LIBRARY_DIR,
     Track,
     _row_to_track,
+    add_tracks_to_playlist,
     delete_playlist,
     get_playlist,
     get_playlist_track_paths,
@@ -54,6 +58,8 @@ from .db import (
     open_db,
     query_play_logs,
     record_play,
+    remove_track_from_playlist,
+    rename_playlist,
     save_playlist,
     star_item,
     sync_library,
@@ -474,7 +480,11 @@ def _query_tracks(
     }
 
 
-def _query_similar(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Dict[str, Any]:
+def _query_similar(
+    conn: sqlite3.Connection,
+    params: Dict[str, List[str]],
+    analyzed_tracks: Optional[List[Track]] = None,
+) -> Dict[str, Any]:
     path = (params.get("path", [""])[0] or "").strip()
     limit = min(50, max(5, int(params.get("limit", ["15"])[0] or 15)))
     if not path:
@@ -487,7 +497,7 @@ def _query_similar(conn: sqlite3.Connection, params: Dict[str, List[str]]) -> Di
     if not seed.analyzed:
         return {"seed": _track_to_dict(seed), "similar": [], "note": "Titre pas encore analysé audio."}
 
-    all_analyzed = load_tracks(conn, analyzed_only=True)
+    all_analyzed = analyzed_tracks if analyzed_tracks is not None else load_tracks(conn, analyzed_only=True)
     scored: List[Tuple[float, Track]] = []
     for t in all_analyzed:
         if t.path == seed.path:
@@ -509,6 +519,7 @@ def _query_albums(
     conn: sqlite3.Connection,
     params: Dict[str, List[str]],
     user: Optional[User] = None,
+    cached_base: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     q = (params.get("q", [""])[0] or "").strip()
     genre = (params.get("genre", [""])[0] or "").strip()
@@ -516,77 +527,59 @@ def _query_albums(
     page = max(1, int(params.get("page", ["1"])[0] or 1))
     per_page = min(120, max(12, int(params.get("per_page", ["48"])[0] or 48)))
 
-    where = []
-    args: List[Any] = []
-    if genre:
-        where.append("LOWER(genre) = LOWER(?)")
-        args.append(genre)
-    sql_w = (" WHERE " + " AND ".join(where)) if where else ""
-
-    rows = conn.execute(
-        f"""
-        SELECT
-            CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END AS art,
-            CASE WHEN album = '' THEN 'Album inconnu' ELSE album END AS alb,
-            COUNT(*) AS song_count,
-            COALESCE(SUM(duration), 0.0) AS total_duration,
-            COALESCE(SUM(size), 0) AS total_size,
-            MAX(year) AS year,
-            MAX(genre) AS genre,
-            MAX(mtime) AS max_mtime,
-            MIN(path) AS cover_path,
-            AVG(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS avg_bpm,
-            AVG(CASE WHEN analyzed = 1 THEN energy END) AS avg_energy
-        FROM tracks{sql_w}
-        GROUP BY art, alb
-        """,
-        args,
-    ).fetchall()
+    if cached_base is not None:
+        base_items = cached_base
+    else:
+        rows = conn.execute(
+            """
+            SELECT
+                CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END AS art,
+                CASE WHEN album = '' THEN 'Album inconnu' ELSE album END AS alb,
+                COUNT(*) AS song_count,
+                COALESCE(SUM(duration), 0.0) AS total_duration,
+                COALESCE(SUM(size), 0) AS total_size,
+                MAX(year) AS year,
+                MAX(genre) AS genre,
+                MAX(mtime) AS max_mtime,
+                MIN(path) AS cover_path,
+                AVG(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS avg_bpm,
+                AVG(CASE WHEN analyzed = 1 THEN energy END) AS avg_energy
+            FROM tracks
+            GROUP BY art, alb
+            """
+        ).fetchall()
+        base_items = _build_albums_base(rows)
 
     starred_al = get_starred_keys(conn, user.id, "album") if user else set()
     tokens = normalize_search(q).split() if q else []
+    genre_low = genre.lower()
 
     items = []
-    for r in rows:
-        art = r["art"].strip()
-        alb = r["alb"].strip()
-        if tokens:
-            hay = normalize_search(f"{art} {alb} {r['genre'] or ''}")
-            if not all(tok in hay for tok in tokens):
-                continue
-        is_st = _album_key(art, alb) in starred_al
+    for rec in base_items:
+        if genre_low and rec["genre_low"] != genre_low:
+            continue
+        if tokens and not all(tok in rec["hay"] for tok in tokens):
+            continue
+        is_st = rec["album_key"] in starred_al
         if sort == "starred" and not is_st:
             continue
-        items.append(
-            {
-                "artist": art,
-                "album": alb,
-                "song_count": int(r["song_count"]),
-                "total_duration": round(float(r["total_duration"] or 0.0), 1),
-                "total_size": int(r["total_size"] or 0),
-                "year": r["year"],
-                "genre": r["genre"] or "",
-                "mtime": float(r["max_mtime"] or 0.0),
-                "cover_path": r["cover_path"],
-                "avg_bpm": round(float(r["avg_bpm"]), 1) if r["avg_bpm"] else 0.0,
-                "avg_energy": round(float(r["avg_energy"]), 2) if r["avg_energy"] is not None else 0.0,
-                "starred": is_st,
-            }
-        )
+        item = dict(rec["data"])
+        item["starred"] = is_st
+        items.append((rec, item))
 
     if sort == "random":
         import random
         random.shuffle(items)
     elif sort == "recent":
-        items.sort(key=lambda x: x["mtime"], reverse=True)
+        items.sort(key=lambda pair: pair[0]["mtime"], reverse=True)
     elif sort == "year_desc":
-        items.sort(key=lambda x: (x["year"] or 0, normalize_search(x["album"])), reverse=True)
+        items.sort(key=lambda pair: (pair[0]["year_or_0"], pair[0]["alb_norm"]), reverse=True)
     elif sort == "year_asc":
-        items.sort(key=lambda x: (x["year"] or 9999, normalize_search(x["album"])))
+        items.sort(key=lambda pair: (pair[0]["year_or_9999"], pair[0]["alb_norm"]))
     elif sort == "album":
-        items.sort(key=lambda x: (normalize_search(x["album"]), normalize_search(x["artist"])))
+        items.sort(key=lambda pair: (pair[0]["alb_norm"], pair[0]["art_norm"]))
     else:  # artist / starred
-        items.sort(key=lambda x: (normalize_search(x["artist"]), x["year"] or 9999, normalize_search(x["album"])))
+        items.sort(key=lambda pair: (pair[0]["art_norm"], pair[0]["year_or_9999"], pair[0]["alb_norm"]))
 
     total = len(items)
     start = (page - 1) * per_page
@@ -595,8 +588,45 @@ def _query_albums(
         "page": page,
         "per_page": per_page,
         "pages": max(1, (total + per_page - 1) // per_page),
-        "albums": items[start : start + per_page],
+        "albums": [pair[1] for pair in items[start : start + per_page]],
     }
+
+
+def _build_albums_base(rows: Any) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        art = r["art"].strip()
+        alb = r["alb"].strip()
+        gen = r["genre"] or ""
+        yr = r["year"]
+        data = {
+            "artist": art,
+            "album": alb,
+            "song_count": int(r["song_count"]),
+            "total_duration": round(float(r["total_duration"] or 0.0), 1),
+            "total_size": int(r["total_size"] or 0),
+            "year": yr,
+            "genre": gen,
+            "mtime": float(r["max_mtime"] or 0.0),
+            "cover_path": r["cover_path"],
+            "avg_bpm": round(float(r["avg_bpm"]), 1) if r["avg_bpm"] else 0.0,
+            "avg_energy": round(float(r["avg_energy"]), 2) if r["avg_energy"] is not None else 0.0,
+            "starred": False,
+        }
+        out.append(
+            {
+                "data": data,
+                "album_key": _album_key(art, alb),
+                "genre_low": gen.lower(),
+                "art_norm": normalize_search(art),
+                "alb_norm": normalize_search(alb),
+                "hay": normalize_search(f"{art} {alb} {gen}"),
+                "mtime": data["mtime"],
+                "year_or_0": yr or 0,
+                "year_or_9999": yr or 9999,
+            }
+        )
+    return out
 
 
 def _query_album_detail(
@@ -662,52 +692,72 @@ def _query_album_detail(
     }
 
 
+def _build_artists_base(rows: Any) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        art = r["art"].strip()
+        norm = normalize_search(art)
+        first_ch = next((c.upper() for c in norm if "a" <= c <= "z"), "#")
+        out.append(
+            {
+                "data": {
+                    "artist": art,
+                    "album_count": int(r["album_count"]),
+                    "track_count": int(r["track_count"]),
+                    "cover_path": r["cover_path"],
+                    "genre": r["genre"] or "",
+                    "starred": False,
+                },
+                "artist": art,
+                "norm": norm,
+                "letter": first_ch,
+            }
+        )
+    out.sort(key=lambda x: x["norm"])
+    return out
+
+
 def _query_artists(
     conn: sqlite3.Connection,
     params: Dict[str, List[str]],
     user: Optional[User] = None,
+    cached_base: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     q = (params.get("q", [""])[0] or "").strip()
     letter = (params.get("letter", [""])[0] or "").strip().upper()
     page = max(1, int(params.get("page", ["1"])[0] or 1))
     per_page = min(150, max(12, int(params.get("per_page", ["60"])[0] or 60)))
 
-    rows = conn.execute(
-        """
-        SELECT
-            CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END AS art,
-            COUNT(*) AS track_count,
-            COUNT(DISTINCT CASE WHEN album = '' THEN 'Album inconnu' ELSE album END) AS album_count,
-            MIN(path) AS cover_path,
-            MAX(genre) AS genre
-        FROM tracks
-        GROUP BY art
-        """
-    ).fetchall()
+    if cached_base is not None:
+        base_items = cached_base
+    else:
+        rows = conn.execute(
+            """
+            SELECT
+                CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END AS art,
+                COUNT(*) AS track_count,
+                COUNT(DISTINCT CASE WHEN album = '' THEN 'Album inconnu' ELSE album END) AS album_count,
+                MIN(path) AS cover_path,
+                MAX(genre) AS genre
+            FROM tracks
+            GROUP BY art
+            """
+        ).fetchall()
+        base_items = _build_artists_base(rows)
+
     starred_ar = get_starred_keys(conn, user.id, "artist") if user else set()
     tokens = normalize_search(q).split() if q else []
 
     items = []
-    for r in rows:
-        art = r["art"].strip()
-        norm = normalize_search(art)
-        if tokens and not all(tok in norm for tok in tokens):
+    for rec in base_items:
+        if letter and rec["letter"] != letter:
             continue
-        if letter:
-            first_ch = next((c.upper() for c in norm if "a" <= c <= "z"), "#")
-            if first_ch != letter:
-                continue
-        items.append(
-            {
-                "artist": art,
-                "album_count": int(r["album_count"]),
-                "track_count": int(r["track_count"]),
-                "cover_path": r["cover_path"],
-                "genre": r["genre"] or "",
-                "starred": art in starred_ar,
-            }
-        )
-    items.sort(key=lambda x: normalize_search(x["artist"]))
+        if tokens and not all(tok in rec["norm"] for tok in tokens):
+            continue
+        d = dict(rec["data"])
+        d["starred"] = rec["artist"] in starred_ar
+        items.append(d)
+
     total = len(items)
     start = (page - 1) * per_page
     return {
@@ -830,7 +880,11 @@ def _build_playlist_detail(conn: sqlite3.Connection, pl_id: int) -> Optional[Dic
     }
 
 
-def _handle_generate(conn: sqlite3.Connection, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+def _handle_generate(
+    conn: sqlite3.Connection,
+    body: Dict[str, Any],
+    analyzed_tracks: Optional[List[Track]] = None,
+) -> Tuple[int, Dict[str, Any]]:
     mode = body.get("mode", "mood")
     goal_type = body.get("goal_type", "minutes")
     goal_val = float(body.get("goal_value") or 60)
@@ -841,7 +895,7 @@ def _handle_generate(conn: sqlite3.Connection, body: Dict[str, Any]) -> Tuple[in
     exclude_used = bool(body.get("exclude_used", False))
     order_mode = body.get("order_mode") or "flow"
 
-    all_tracks = load_tracks(conn, analyzed_only=True)
+    all_tracks = analyzed_tracks if analyzed_tracks is not None else load_tracks(conn, analyzed_only=True)
     if not all_tracks:
         return 400, {"error": "Aucun titre analysé disponible en base."}
 
@@ -1143,6 +1197,230 @@ class _LibraryScanManager:
         return True, self.status()
 
 
+class _RuntimeCache:
+    """Thread-safe RAM + disk cover cache invalidated automatically on DB changes."""
+
+    def __init__(self, db_path: str, library_dir: str) -> None:
+        self.db_path = db_path
+        self.library_dir = library_dir
+        self._lock = threading.RLock()
+        self._sig: Optional[Tuple[int, float, int, int]] = None
+        self._analyzed_tracks: Optional[List[Track]] = None
+        self._albums_base: Optional[List[Dict[str, Any]]] = None
+        self._artists_base: Optional[List[Dict[str, Any]]] = None
+        self._meta: Optional[Dict[str, Any]] = None
+        self._cover_dir = self._init_cover_dir()
+
+    def _init_cover_dir(self) -> str:
+        xdg = os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+        cand = os.path.join(xdg, "smart-playlist", "covers")
+        try:
+            os.makedirs(cand, exist_ok=True)
+            return cand
+        except OSError:
+            fb = os.path.join(tempfile.gettempdir(), "smartpl_covers")
+            os.makedirs(fb, exist_ok=True)
+            return fb
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._sig = None
+            self._analyzed_tracks = None
+            self._albums_base = None
+            self._artists_base = None
+            self._meta = None
+
+    def _check_sig(self, conn: sqlite3.Connection) -> None:
+        r = conn.execute(
+            "SELECT COUNT(*) AS c, COALESCE(MAX(mtime), 0.0) AS m, "
+            "COALESCE(SUM(analyzed), 0) AS a, COALESCE(SUM(analysis_version), 0) AS v FROM tracks"
+        ).fetchone()
+        sig = (int(r["c"]), float(r["m"]), int(r["a"]), int(r["v"]))
+        with self._lock:
+            if sig != self._sig:
+                self._sig = sig
+                self._analyzed_tracks = None
+                self._albums_base = None
+                self._artists_base = None
+                self._meta = None
+
+    def get_analyzed_tracks(self, conn: sqlite3.Connection) -> List[Track]:
+        self._check_sig(conn)
+        with self._lock:
+            if self._analyzed_tracks is not None:
+                return self._analyzed_tracks
+        tracks = load_tracks(conn, analyzed_only=True)
+        with self._lock:
+            self._analyzed_tracks = tracks
+            return tracks
+
+    def get_albums_base(self, conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+        self._check_sig(conn)
+        with self._lock:
+            if self._albums_base is not None:
+                return self._albums_base
+        rows = conn.execute(
+            """
+            SELECT
+                CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END AS art,
+                CASE WHEN album = '' THEN 'Album inconnu' ELSE album END AS alb,
+                COUNT(*) AS song_count,
+                COALESCE(SUM(duration), 0.0) AS total_duration,
+                COALESCE(SUM(size), 0) AS total_size,
+                MAX(year) AS year,
+                MAX(genre) AS genre,
+                MAX(mtime) AS max_mtime,
+                MIN(path) AS cover_path,
+                AVG(CASE WHEN analyzed = 1 AND bpm > 0 THEN bpm END) AS avg_bpm,
+                AVG(CASE WHEN analyzed = 1 THEN energy END) AS avg_energy
+            FROM tracks
+            GROUP BY art, alb
+            """
+        ).fetchall()
+        base = _build_albums_base(rows)
+        with self._lock:
+            self._albums_base = base
+            return base
+
+    def get_artists_base(self, conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+        self._check_sig(conn)
+        with self._lock:
+            if self._artists_base is not None:
+                return self._artists_base
+        rows = conn.execute(
+            """
+            SELECT
+                CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END AS art,
+                COUNT(*) AS track_count,
+                COUNT(DISTINCT CASE WHEN album = '' THEN 'Album inconnu' ELSE album END) AS album_count,
+                MIN(path) AS cover_path,
+                MAX(genre) AS genre
+            FROM tracks
+            GROUP BY art
+            """
+        ).fetchall()
+        base = _build_artists_base(rows)
+        with self._lock:
+            self._artists_base = base
+            return base
+
+    def get_meta(self, conn: sqlite3.Connection) -> Dict[str, Any]:
+        self._check_sig(conn)
+        with self._lock:
+            if self._meta is not None:
+                return self._meta
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN analyzed = 1 THEN 1 ELSE 0 END) AS analyzed,
+                   SUM(CASE WHEN analyzed = 1 AND analysis_version >= ? THEN 1 ELSE 0 END) AS analyzed_v2
+            FROM tracks
+            """,
+            (ANALYSIS_VERSION,),
+        ).fetchone()
+        all_genres = [
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT genre FROM tracks WHERE genre != '' ORDER BY genre COLLATE NOCASE"
+            ).fetchall()
+        ]
+        moods_meta = [
+            {"key": m.key, "label": m.label, "description": m.description, "default_order": m.default_order}
+            for m in MOODS.values()
+        ]
+        meta = {
+            "version": __version__,
+            "library_dir": self.library_dir,
+            "stats": {
+                "total": int(row["total"] or 0),
+                "analyzed": int(row["analyzed"] or 0),
+                "analyzed_v2": int(row["analyzed_v2"] or 0),
+            },
+            "genres": all_genres,
+            "moods": moods_meta,
+        }
+        with self._lock:
+            self._meta = meta
+            return meta
+
+    def get_cover(self, track_path: str, size: Optional[int] = None) -> Optional[Tuple[str, bytes, str]]:
+        """Extract/resize cover art with persistent disk cache + ETag."""
+        try:
+            st = os.stat(track_path)
+            mtime_int = int(st.st_mtime)
+        except OSError:
+            return None
+        clean_size = size if (size and 0 < size <= 2000) else 0
+        key = hashlib.sha1(f"{track_path}|{mtime_int}|{clean_size}".encode("utf-8", "surrogateescape")).hexdigest()
+        etag = f'"{key[:16]}"'
+
+        for ext, mime in ((".jpg", "image/jpeg"), (".png", "image/png"), (".webp", "image/webp")):
+            cached = os.path.join(self._cover_dir, key + ext)
+            if os.path.isfile(cached):
+                try:
+                    return mime, open(cached, "rb").read(), etag
+                except OSError:
+                    pass
+
+        art = _extract_cover_art(track_path) or _find_folder_cover(track_path)
+        if not art:
+            return None
+        mime, data = _resize_cover_if_requested(art[0], art[1], clean_size if clean_size > 0 else None)
+        ext = ".png" if "png" in mime else (".webp" if "webp" in mime else ".jpg")
+        cached = os.path.join(self._cover_dir, key + ext)
+        try:
+            tmp = cached + f".{threading.get_ident()}.tmp"
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+            os.replace(tmp, cached)
+        except OSError:
+            pass
+        return mime, data, etag
+
+
+def _query_global_search(
+    conn: sqlite3.Connection,
+    q: str,
+    limit: int,
+    cache: _RuntimeCache,
+    user: Optional[User] = None,
+) -> Dict[str, Any]:
+    tokens = normalize_search(q).split()
+    if not tokens:
+        return {"artists": [], "albums": [], "tracks": []}
+
+    artists_out = []
+    for rec in cache.get_artists_base(conn):
+        if all(tok in rec["norm"] for tok in tokens):
+            artists_out.append(rec["data"])
+            if len(artists_out) >= limit:
+                break
+
+    albums_out = []
+    for rec in cache.get_albums_base(conn):
+        if all(tok in rec["hay"] for tok in tokens):
+            albums_out.append(rec["data"])
+            if len(albums_out) >= limit:
+                break
+
+    # Fast SQL pre-filter on first token when ASCII, fallback scan otherwise
+    rows = conn.execute(
+        "SELECT * FROM tracks ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE"
+    ).fetchall()
+    starred_t = get_starred_keys(conn, user.id, "track") if user else set()
+    tracks_out = []
+    for r in rows:
+        hay = normalize_search(f"{r['artist']} {r['title']} {r['album']}")
+        if all(tok in hay for tok in tokens):
+            d = _track_to_dict(_row_to_track(r))
+            d["starred"] = d["path"] in starred_t
+            tracks_out.append(d)
+            if len(tracks_out) >= limit:
+                break
+
+    return {"artists": artists_out, "albums": albums_out, "tracks": tracks_out}
+
+
 def create_server(
     db_path: str = DEFAULT_DB_PATH,
     library_dir: str = DEFAULT_LIBRARY_DIR,
@@ -1151,17 +1429,21 @@ def create_server(
     require_auth: Optional[bool] = None,
 ) -> ThreadingHTTPServer:
     """Create a configured ThreadingHTTPServer for smart-playlist."""
+    cache = _RuntimeCache(db_path=db_path, library_dir=library_dir)
     subsonic = SubsonicDispatcher(
         db_path=db_path,
         library_dir=library_dir,
         extract_cover_fn=_extract_cover_art,
+        get_analyzed_tracks_fn=cache.get_analyzed_tracks,
+        load_cover_fn=cache.get_cover,
     )
 
-    def _invalidate_catalog() -> None:
+    def _invalidate_all() -> None:
+        cache.invalidate()
         with subsonic.catalog._lock:
             subsonic.catalog._version_sig = (-1, -1.0)
 
-    scanner = _LibraryScanManager(db_path=db_path, library_dir=library_dir, on_done=_invalidate_catalog)
+    scanner = _LibraryScanManager(db_path=db_path, library_dir=library_dir, on_done=_invalidate_all)
 
     class SmartPLHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -1169,28 +1451,34 @@ def create_server(
             if os.environ.get("SMARTPL_WEB_DEBUG"):
                 super().log_message(fmt, *args)
 
+        def _accepts_gzip(self) -> bool:
+            ae = (self.headers.get("Accept-Encoding") or "").lower()
+            return "gzip" in ae
+
+        def _is_compressible(self, content_type: str) -> bool:
+            ct = (content_type or "").lower()
+            return ct.startswith(("text/", "application/json", "application/xml", "application/javascript", "image/svg+xml"))
+
         def _send_json(self, code: int, payload: Any, extra_headers: Optional[Dict[str, str]] = None) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Cache-Control", "no-store")
-            if extra_headers:
-                for k, v in extra_headers.items():
-                    self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(raw)
+            self._send_bytes(code, "application/json; charset=utf-8", raw, extra_headers)
 
         def _send_bytes(self, code: int, content_type: str, data: bytes, extra_headers: Optional[Dict[str, str]] = None) -> None:
+            use_gz = len(data) >= 1024 and self._accepts_gzip() and self._is_compressible(content_type)
+            body = gzip.compress(data, compresslevel=5) if use_gz else data
             self.send_response(code)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            if not (extra_headers and any(k.lower() == "cache-control" for k in extra_headers)):
+                self.send_header("Cache-Control", "no-store")
+            if use_gz:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(data)
+            self.wfile.write(body)
 
         def _get_session_token(self) -> str:
             raw_cookie = self.headers.get("Cookie") or ""
@@ -1433,7 +1721,12 @@ def create_server(
                                 d = _track_to_dict(by_p[p])
                                 d["starred"] = True
                                 starred_tracks_out.append(d)
-                    al_res = _query_albums(conn, {"sort": ["starred"], "per_page": ["120"]}, user=user)
+                    al_res = _query_albums(
+                        conn,
+                        {"sort": ["starred"], "per_page": ["120"]},
+                        user=user,
+                        cached_base=cache.get_albums_base(conn),
+                    )
                     self._send_json(
                         200,
                         {
@@ -1445,8 +1738,19 @@ def create_server(
                     )
                     return
 
+                if path == "/api/meta":
+                    self._send_json(200, cache.get_meta(conn))
+                    return
+                if path == "/api/search":
+                    q_val = (qs.get("q", [""])[0] or "").strip()
+                    lim = min(20, max(3, int(qs.get("limit", ["8"])[0] or 8)))
+                    self._send_json(200, _query_global_search(conn, q_val, lim, cache, user=user))
+                    return
                 if path == "/api/albums":
-                    self._send_json(200, _query_albums(conn, qs, user=user))
+                    self._send_json(
+                        200,
+                        _query_albums(conn, qs, user=user, cached_base=cache.get_albums_base(conn)),
+                    )
                     return
                 if path == "/api/album":
                     art = (qs.get("artist", [""])[0] or "").strip()
@@ -1458,7 +1762,10 @@ def create_server(
                     self._send_json(200, det)
                     return
                 if path == "/api/artists":
-                    self._send_json(200, _query_artists(conn, qs, user=user))
+                    self._send_json(
+                        200,
+                        _query_artists(conn, qs, user=user, cached_base=cache.get_artists_base(conn)),
+                    )
                     return
                 if path == "/api/artist":
                     art = (qs.get("artist", [""])[0] or "").strip()
@@ -1546,7 +1853,7 @@ def create_server(
                     self._send_json(200, _query_tracks(conn, qs, user=user))
                     return
                 if path == "/api/similar":
-                    res = _query_similar(conn, qs)
+                    res = _query_similar(conn, qs, analyzed_tracks=cache.get_analyzed_tracks(conn))
                     self._send_json(400 if "error" in res else 200, res)
                     return
                 if path == "/api/audio":
@@ -1569,14 +1876,21 @@ def create_server(
                     if not row or not os.path.isfile(track_path):
                         self._send_json(404, {"error": "Pochette introuvable"})
                         return
-                    art = _extract_cover_art(track_path) or _find_folder_cover(track_path)
-                    if not art:
-                        self._send_json(404, {"error": "Aucune pochette disponible"})
-                        return
                     size_raw = (qs.get("size", [""])[0] or "").strip()
                     req_size = int(size_raw) if size_raw.isdigit() else None
-                    mime, img_bytes = _resize_cover_if_requested(art[0], art[1], req_size)
-                    self._send_bytes(200, mime, img_bytes, {"Cache-Control": "public, max-age=86400"})
+                    loaded = cache.get_cover(track_path, req_size)
+                    if not loaded:
+                        self._send_json(404, {"error": "Aucune pochette disponible"})
+                        return
+                    mime, img_bytes, etag = loaded
+                    inm = (self.headers.get("If-None-Match") or "").strip()
+                    if inm and inm == etag:
+                        self.send_response(304)
+                        self.send_header("ETag", etag)
+                        self.send_header("Cache-Control", "public, max-age=86400")
+                        self.end_headers()
+                        return
+                    self._send_bytes(200, mime, img_bytes, {"Cache-Control": "public, max-age=86400", "ETag": etag})
                     return
                 if path == "/api/playlists":
                     pls = list_playlists(
@@ -1843,8 +2157,81 @@ def create_server(
                     return
 
                 if path == "/api/generate":
-                    code, payload = _handle_generate(conn, body)
+                    code, payload = _handle_generate(conn, body, analyzed_tracks=cache.get_analyzed_tracks(conn))
                     self._send_json(code, payload)
+                    return
+
+                m_pl_add = re.match(r"^/api/playlists/(\d+)/tracks/add$", path)
+                if m_pl_add:
+                    pid = int(m_pl_add.group(1))
+                    pl_obj, _ = get_playlist(conn, pid)
+                    if not pl_obj:
+                        self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_edit_playlist(pl_obj, user):
+                        self._send_json(403, {"error": "Seul le propriétaire ou un admin peut modifier cette playlist."})
+                        return
+                    tpaths = body.get("track_paths") or []
+                    if isinstance(tpaths, str):
+                        tpaths = [tpaths]
+                    if not isinstance(tpaths, list) or not tpaths:
+                        self._send_json(400, {"error": "Liste track_paths requise."})
+                        return
+                    added = add_tracks_to_playlist(conn, pid, [str(p) for p in tpaths])
+                    pl_after, _ = get_playlist(conn, pid)
+                    self._send_json(
+                        200,
+                        {"id": pid, "added": added, "track_count": pl_after.track_count if pl_after else 0},
+                    )
+                    return
+
+                m_pl_rem = re.match(r"^/api/playlists/(\d+)/tracks/remove$", path)
+                if m_pl_rem:
+                    pid = int(m_pl_rem.group(1))
+                    pl_obj, _ = get_playlist(conn, pid)
+                    if not pl_obj:
+                        self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_edit_playlist(pl_obj, user):
+                        self._send_json(403, {"error": "Seul le propriétaire ou un admin peut modifier cette playlist."})
+                        return
+                    pos_raw = body.get("position")
+                    if pos_raw is None:
+                        self._send_json(400, {"error": "Paramètre position (1..N) requis."})
+                        return
+                    if not remove_track_from_playlist(conn, pid, int(pos_raw)):
+                        self._send_json(404, {"error": "Position introuvable dans cette playlist."})
+                        return
+                    pl_after, _ = get_playlist(conn, pid)
+                    self._send_json(
+                        200,
+                        {"id": pid, "removed": int(pos_raw), "track_count": pl_after.track_count if pl_after else 0},
+                    )
+                    return
+
+                m_pl_ren = re.match(r"^/api/playlists/(\d+)/rename$", path)
+                if m_pl_ren:
+                    pid = int(m_pl_ren.group(1))
+                    pl_obj, _ = get_playlist(conn, pid)
+                    if not pl_obj:
+                        self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_edit_playlist(pl_obj, user):
+                        self._send_json(403, {"error": "Seul le propriétaire ou un admin peut renommer cette playlist."})
+                        return
+                    new_name = str(body.get("name") or "").strip()
+                    if not new_name:
+                        self._send_json(400, {"error": "Le nouveau nom ne peut pas être vide."})
+                        return
+                    try:
+                        rename_playlist(conn, pid, new_name)
+                    except sqlite3.IntegrityError:
+                        self._send_json(409, {"error": "Une playlist porte déjà ce nom."})
+                        return
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(200, {"id": pid, "name": new_name})
                     return
 
                 m_pl_vis = re.match(r"^/api/playlists/(\d+)/visibility$", path)
