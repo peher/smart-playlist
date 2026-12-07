@@ -444,6 +444,37 @@ def main() -> None:
                 ).read().decode("utf-8")
             )
             assert ar_det["album_count"] == 1 and ar_det["track_count"] == 2
+
+            # Downloads: single track (MP3), album (ZIP with UTF-8 filename & cover), unknown -> 404
+            import io as _io, zipfile as _zipfile
+            with urllib.request.urlopen(f"{base_url}/api/download/track?path={urllib.request.quote(gm_path)}") as r_dt:
+                assert r_dt.status == 200
+                cd_t = r_dt.headers.get("Content-Disposition") or ""
+                assert "attachment" in cd_t and "Groove Machine.mp3" in cd_t, cd_t
+                assert len(r_dt.read()) == os.path.getsize(gm_path)
+
+            with urllib.request.urlopen(
+                f"{base_url}/api/download/album?artist={urllib.request.quote('Noir Désir')}&album=Tostaky"
+            ) as r_da:
+                assert r_da.status == 200 and r_da.headers.get("Content-Type") == "application/zip"
+                cd_a = r_da.headers.get("Content-Disposition") or ""
+                assert "attachment" in cd_a and "filename*=UTF-8''" in cd_a, cd_a
+                raw_zip = r_da.read()
+            with _zipfile.ZipFile(_io.BytesIO(raw_zip), "r") as zf:
+                assert zf.testzip() is None
+                names = zf.namelist()
+                mp3s = [n for n in names if n.endswith(".mp3")]
+                assert len(mp3s) == 2, names
+
+            with urllib.request.urlopen(
+                f"{base_url}/api/download/album?artist={urllib.request.quote('Daft Punk')}&album=Discovery"
+            ) as r_dd:
+                raw_zip_cov = r_dd.read()
+            with _zipfile.ZipFile(_io.BytesIO(raw_zip_cov), "r") as zf:
+                assert zf.testzip() is None
+                names_cov = zf.namelist()
+                assert any(n.endswith("cover.jpg") for n in names_cov), names_cov
+                assert any(n.endswith(".mp3") for n in names_cov), names_cov
         finally:
             srv.shutdown()
             srv.server_close()
@@ -603,12 +634,30 @@ def main() -> None:
             )).read().decode("utf-8"))
             assert rem_r["track_count"] == 1
 
-            # Bob cannot delete or edit Alice's playlist (403)
+            # Bob cannot delete or edit Alice's playlist (403), nor download it (403)
             try:
                 op_bob.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
                 assert False, "Bob should get 403 deleting Alice playlist"
             except urllib.error.HTTPError as he:
                 assert he.code == 403
+            try:
+                op_bob.open(f"{burl}/api/playlists/{priv_pl['id']}/download")
+                assert False, "Bob should get 403 downloading Alice private playlist"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+
+            # Alice downloads her private playlist as a ZIP (MP3 + relative M3U8)
+            with op_alice.open(f"{burl}/api/playlists/{priv_pl['id']}/download") as r_dp:
+                assert r_dp.status == 200 and r_dp.headers.get("Content-Type") == "application/zip"
+                pl_zip_raw = r_dp.read()
+            with _zipfile.ZipFile(_io.BytesIO(pl_zip_raw), "r") as zf:
+                assert zf.testzip() is None
+                pnames = zf.namelist()
+                assert len([n for n in pnames if n.endswith(".mp3")]) == 1, pnames
+                m3u_entries = [n for n in pnames if n.endswith(".m3u8")]
+                assert len(m3u_entries) == 1, pnames
+                m3u_content = zf.read(m3u_entries[0]).decode("utf-8")
+                assert "#EXTM3U" in m3u_content and "Groove Machine.mp3" in m3u_content, m3u_content
 
             # Stars & play history isolated per user
             gm_path = by_title["Groove Machine"].path

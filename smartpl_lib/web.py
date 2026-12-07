@@ -10,8 +10,10 @@ import re
 import sqlite3
 import tempfile
 import threading
+import unicodedata
 import urllib.parse
 import webbrowser
+import zipfile
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1094,6 +1096,74 @@ def _render_m3u8_text(tracks: List[Track], base_dir: Optional[str] = None) -> st
     return "\n".join(lines) + "\n"
 
 
+def _sanitize_filename(name: str, fallback: str = "download", max_len: int = 120) -> str:
+    clean = re.sub(r'[\x00-\x1f/\\:*?"<>|]+', "_", str(name or ""))
+    clean = re.sub(r"\s+", " ", clean).strip(" .")
+    if not clean:
+        return fallback
+    if len(clean) > max_len:
+        clean = clean[:max_len].rstrip(" .") or fallback
+    return clean
+
+
+def _content_disposition_attachment(filename: str) -> str:
+    clean = _sanitize_filename(filename, fallback="download", max_len=160)
+    ascii_norm = unicodedata.normalize("NFKD", clean).encode("ascii", "ignore").decode("ascii")
+    ascii_fb = re.sub(r'["\\\r\n]+', "_", ascii_norm)
+    ascii_fb = re.sub(r"\s+", " ", ascii_fb).strip(" .") or "download"
+    utf8_enc = urllib.parse.quote(clean, safe="")
+    return f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{utf8_enc}'
+
+
+def _track_download_name(t: Track) -> str:
+    ext = os.path.splitext(t.path)[1] or ".mp3"
+    if t.artist and t.title:
+        base = f"{t.artist} - {t.title}"
+    elif t.title:
+        base = t.title
+    else:
+        base = os.path.splitext(os.path.basename(t.path))[0]
+    return _sanitize_filename(base, fallback="track") + ext
+
+
+def _unique_arcname(folder: str, filename: str, seen: set[str]) -> str:
+    base, ext = os.path.splitext(filename)
+    cand = filename
+    n = 2
+    while cand.lower() in seen:
+        cand = f"{base} ({n}){ext}"
+        n += 1
+    seen.add(cand.lower())
+    return f"{folder}/{cand}" if folder else cand
+
+
+class _CountingStreamWriter:
+    """Non-seekable writable wrapper that tracks byte offset for streaming ZipFile."""
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+        self._pos = 0
+
+    def write(self, b: bytes) -> int:
+        n = len(b)
+        if n:
+            self._raw.write(b)
+            self._pos += n
+        return n
+
+    def flush(self) -> None:
+        self._raw.flush()
+
+    def tell(self) -> int:
+        return self._pos
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return False
+
+
 class _LibraryScanManager:
     """Thread-safe background library scanner for `/api/scan/*`."""
 
@@ -1597,8 +1667,10 @@ def create_server(
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(length))
             if as_attachment:
-                safe_dl = re.sub(r'["\\\r\n]', "_", download_name or os.path.basename(file_path))
-                self.send_header("Content-Disposition", f'attachment; filename="{safe_dl}"')
+                self.send_header(
+                    "Content-Disposition",
+                    _content_disposition_attachment(download_name or os.path.basename(file_path)),
+                )
             if status == 206:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
             self.end_headers()
@@ -1613,6 +1685,46 @@ def create_server(
                             break
                         self.wfile.write(chunk)
                         remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def _stream_zip_download(
+            self,
+            zip_filename: str,
+            file_entries: List[Tuple[str, str]],
+            extra_entries: Optional[List[Tuple[str, bytes]]] = None,
+        ) -> None:
+            """Stream an uncompressed ZIP (ZIP_STORED) directly over HTTP with minimal RAM."""
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", _content_disposition_attachment(zip_filename))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+
+            writer = _CountingStreamWriter(self.wfile)
+            try:
+                with zipfile.ZipFile(writer, mode="w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+                    for file_path, arcname in file_entries:
+                        try:
+                            fh = open(file_path, "rb")
+                        except OSError:
+                            continue
+                        with fh:
+                            zi = zipfile.ZipInfo.from_file(file_path, arcname=arcname)
+                            zi.compress_type = zipfile.ZIP_STORED
+                            with zf.open(zi, "w") as dst:
+                                while True:
+                                    chunk = fh.read(65536)
+                                    if not chunk:
+                                        break
+                                    dst.write(chunk)
+                    if extra_entries:
+                        for arcname, payload in extra_entries:
+                            zi = zipfile.ZipInfo(filename=arcname)
+                            zi.compress_type = zipfile.ZIP_STORED
+                            zf.writestr(zi, payload)
+                writer.flush()
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
@@ -1925,6 +2037,70 @@ def create_server(
                     )
                     return
 
+                if path == "/api/download/track":
+                    track_path = (qs.get("path", [""])[0] or "").strip()
+                    if not track_path:
+                        self._send_json(400, {"error": "Paramètre path requis"})
+                        return
+                    row = conn.execute("SELECT * FROM tracks WHERE path = ?", (track_path,)).fetchone()
+                    if not row or not os.path.isfile(track_path):
+                        self._send_json(404, {"error": "Fichier audio introuvable"})
+                        return
+                    tr_obj = _row_to_track(row)
+                    self._stream_audio_file(
+                        track_path,
+                        as_attachment=True,
+                        download_name=_track_download_name(tr_obj),
+                    )
+                    return
+
+                if path == "/api/download/album":
+                    art = (qs.get("artist", [""])[0] or "").strip()
+                    alb = (qs.get("album", [""])[0] or "").strip()
+                    if not art or not alb:
+                        self._send_json(400, {"error": "Paramètres artist et album requis"})
+                        return
+                    rows = conn.execute(
+                        """
+                        SELECT * FROM tracks
+                        WHERE (CASE WHEN artist = '' THEN 'Artiste inconnu' ELSE artist END) = ?
+                          AND (CASE WHEN album = '' THEN 'Album inconnu' ELSE album END) = ?
+                        """,
+                        (art, alb),
+                    ).fetchall()
+                    if not rows:
+                        self._send_json(404, {"error": "Album introuvable"})
+                        return
+                    tracks = [_row_to_track(r) for r in rows]
+                    tracks.sort(
+                        key=lambda t: (_guess_track_number(t.path) or 9999, normalize_search(os.path.basename(t.path)))
+                    )
+                    existing = [t for t in tracks if os.path.isfile(t.path)]
+                    if not existing:
+                        self._send_json(404, {"error": "Aucun fichier audio disponible pour cet album"})
+                        return
+                    folder = _sanitize_filename(f"{art} - {alb}", fallback="album")
+                    width = 3 if len(existing) >= 100 else 2
+                    seen_names: set[str] = set()
+                    entries: List[Tuple[str, str]] = []
+                    for idx, t in enumerate(existing, 1):
+                        ext = os.path.splitext(t.path)[1] or ".mp3"
+                        num = _guess_track_number(t.path) or idx
+                        stem = _sanitize_filename(
+                            t.title or os.path.splitext(os.path.basename(t.path))[0],
+                            fallback=f"track_{idx}",
+                        )
+                        fname = f"{num:0{width}d} - {stem}{ext}"
+                        entries.append((t.path, _unique_arcname(folder, fname, seen_names)))
+                    extras: List[Tuple[str, bytes]] = []
+                    cov = _extract_cover_art(existing[0].path) or _find_folder_cover(existing[0].path)
+                    if cov:
+                        c_mime, c_bytes = cov
+                        c_ext = ".png" if "png" in c_mime else (".webp" if "webp" in c_mime else ".jpg")
+                        extras.append((f"{folder}/cover{c_ext}", c_bytes))
+                    self._stream_zip_download(f"{folder}.zip", entries, extra_entries=extras)
+                    return
+
                 m_m3u = re.match(r"^/api/playlists/(\d+)/m3u8$", path)
                 if m_m3u:
                     pid = int(m_m3u.group(1))
@@ -1940,12 +2116,53 @@ def create_server(
                     pl_base = sibling_pl if os.path.isdir(sibling_pl) else os.path.join(library_dir, "playlists")
                     base = pl_base if rel else None
                     m3u_txt = _render_m3u8_text(tracks, base_dir=base).encode("utf-8")
-                    safe_fn = re.sub(r"[^\w\-. ]+", "_", pl.name).strip() or f"playlist_{pid}"
+                    safe_fn = _sanitize_filename(pl.name, fallback=f"playlist_{pid}")
                     self._send_bytes(
                         200,
                         "audio/x-mpegurl; charset=utf-8",
                         m3u_txt,
-                        {"Content-Disposition": f'attachment; filename="{safe_fn}.m3u8"'},
+                        {"Content-Disposition": _content_disposition_attachment(f"{safe_fn}.m3u8")},
+                    )
+                    return
+
+                m_pl_dl = re.match(r"^/api/playlists/(\d+)/download$", path)
+                if m_pl_dl:
+                    pid = int(m_pl_dl.group(1))
+                    pl, tracks = get_playlist(conn, pid)
+                    if not pl:
+                        self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_view_playlist(pl, user):
+                        self._send_json(403, {"error": "Accès refusé à cette playlist privée."})
+                        return
+                    existing = [t for t in tracks if os.path.isfile(t.path)]
+                    if not existing:
+                        self._send_json(404, {"error": "Aucun fichier audio disponible dans cette playlist"})
+                        return
+                    folder = _sanitize_filename(pl.name, fallback=f"playlist_{pid}")
+                    width = 3 if len(existing) >= 100 else 2
+                    seen_names: set[str] = set()
+                    entries: List[Tuple[str, str]] = []
+                    m3u_lines = ["#EXTM3U"]
+                    for idx, t in enumerate(existing, 1):
+                        ext = os.path.splitext(t.path)[1] or ".mp3"
+                        lbl = (
+                            f"{t.artist} - {t.title}"
+                            if (t.artist and t.title)
+                            else (t.title or os.path.splitext(os.path.basename(t.path))[0])
+                        )
+                        fname = f"{idx:0{width}d} - {_sanitize_filename(lbl, fallback=f'track_{idx}')}{ext}"
+                        arcname = _unique_arcname(folder, fname, seen_names)
+                        rel_name = arcname.split("/", 1)[1] if "/" in arcname else arcname
+                        entries.append((t.path, arcname))
+                        dur = int(round(t.duration)) if t.duration and t.duration > 0 else -1
+                        m3u_lines.append(f"#EXTINF:{dur},{lbl}")
+                        m3u_lines.append(rel_name)
+                    m3u_bytes = ("\n".join(m3u_lines) + "\n").encode("utf-8")
+                    self._stream_zip_download(
+                        f"{folder}.zip",
+                        entries,
+                        extra_entries=[(f"{folder}/{folder}.m3u8", m3u_bytes)],
                     )
                     return
 

@@ -71,6 +71,7 @@ nav button.active { background: var(--accent); color: #fff; }
 .btn {
   background: var(--surface2); color: var(--text); border: 1px solid var(--border);
   padding: 7px 12px; border-radius: 8px; cursor: pointer; font-size: 0.86rem; font-weight: 500;
+  text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
 }
 .btn:hover { border-color: var(--accent); color: var(--accent); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -723,6 +724,7 @@ tr:hover td { background: var(--surface2); }
   <div class="player-controls">
     <button class="btn sm" id="plFavBtn" title="Ajouter / retirer des favoris" style="display:none">♡</button>
     <button class="btn sm" id="plAddPlBtn" title="Ajouter ce morceau à une playlist">+PL</button>
+    <a class="btn sm" id="plDlBtn" download title="Télécharger ce morceau (MP3)" style="display:none">↓</a>
     <button class="btn sm" id="plQueueBtn" title="Afficher la file de lecture">File (0)</button>
     <button class="btn sm" id="plSimNowBtn" title="Trouver des morceaux acoustiquement similaires">Similaires</button>
     <button class="btn sm" id="plCloseBtn" title="Fermer le lecteur">✕</button>
@@ -753,6 +755,9 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const encArg = s => encodeURIComponent(String(s ?? '')).replace(/'/g, '%27').replace(/"/g, '%22');
+const trackDlUrl = t => `/api/download/track?path=${encodeURIComponent(t.path)}`;
+const albumDlUrl = (artist, album) => `/api/download/album?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`;
+const trackDlBtn = t => `<a class="btn sm play-btn" href="${trackDlUrl(t)}" download title="Télécharger ce MP3" onclick="event.stopPropagation()">↓</a>`;
 const fmtDur = sec => {
   const s = Math.max(0, Math.round(sec || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -984,6 +989,8 @@ function startCurrentTrack() {
 
   updatePlayerFavBtn();
   updateMediaSession(t);
+  const plDlBtn = $('#plDlBtn');
+  if (plDlBtn) { plDlBtn.href = trackDlUrl(t); plDlBtn.style.display = ''; }
 
   audioEl.src = `/api/audio?path=${encodeURIComponent(t.path)}`;
   fetch('/api/play', {
@@ -1378,6 +1385,7 @@ async function openSimilarModal(path) {
       <td><span class="row-actions">
         <button class="btn sm play-btn" onclick="playQueue(STATE.simTracks, ${i+1})" title="Écouter">▶</button>
         <button class="btn sm play-btn" onclick="addToQueue(STATE.simTracks[${i+1}])" title="Ajouter à la file de lecture">+</button>
+        ${trackDlBtn(t)}
       </span></td>
       <td class="num">${i+1}</td>
       <td><b>${esc(t.artist)}</b></td>
@@ -1542,6 +1550,7 @@ async function loadTracks() {
         <button class="btn sm play-btn" onclick="playQueue(STATE.exTracks, ${i})" title="Écouter">▶</button>
         <button class="btn sm play-btn" onclick="addToQueue(STATE.exTracks[${i}])" title="Ajouter à la file de lecture">+</button>
         <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.exTracks[${i}]], STATE.exTracks[${i}].artist + ' — ' + STATE.exTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
+        ${trackDlBtn(t)}
       </span></td>
       <td><b>${esc(t.artist)}</b></td>
       <td>${star}${esc(t.title)}</td>
@@ -1636,6 +1645,7 @@ async function selectPlaylist(id) {
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.plDetailTracks, ${i})" title="Écouter à partir de cette piste">▶</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.plDetailTracks[${i}])" title="Ajouter à la file de lecture">+</button>
+      ${trackDlBtn(t)}
     </span></td>
     <td class="num">${i+1}</td>
     <td><b>${esc(t.artist)}</b></td>
@@ -1659,6 +1669,7 @@ async function selectPlaylist(id) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn sm primary" onclick="playQueue(STATE.plDetailTracks, 0)">▶ Lire la playlist</button>
+        <a class="btn sm" href="/api/playlists/${p.id}/download" download title="Télécharger tous les MP3 de la playlist (+ M3U8) en archive ZIP">↓ Télécharger (ZIP)</a>
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=1" download>↓ M3U8 (relatif)</a>
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=0" download>↓ M3U8 (absolu)</a>
         <button class="btn sm" id="plRadioBtn">Créer similaire</button>
@@ -1795,6 +1806,7 @@ function renderGeneratedResult(res) {
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.lastGenerated.tracks, ${i})" title="Écouter">▶</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.lastGenerated.tracks[${i}])" title="Ajouter à la file de lecture">+</button>
+      ${trackDlBtn(t)}
     </span></td>
     <td class="num">${i+1}</td>
     <td><b>${esc(t.artist)}</b></td>
@@ -2448,6 +2460,7 @@ async function openAlbumDetail(artist, album) {
       <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})" title="Écouter">▶</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])" title="Ajouter à la file">+</button>
       <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.libDetailTracks[${i}]], STATE.libDetailTracks[${i}].artist + ' — ' + STATE.libDetailTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
+      ${trackDlBtn(t)}
     </span></td>
     <td class="num">${t.track_num || (i + 1)}</td>
     <td>${esc(t.title)} ${(t.playlists && t.playlists.length) ? `<span class="pl-star" title="Dans : ${esc(t.playlists.join(', '))}">★</span>` : ''}</td>
@@ -2474,6 +2487,7 @@ async function openAlbumDetail(artist, album) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary sm" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Lire l'album</button>
+          <a class="btn sm" href="${albumDlUrl(det.artist, det.album)}" download title="Télécharger tous les MP3 de l'album (+ pochette) en archive ZIP">↓ Télécharger l'album (ZIP)</a>
           <button class="btn sm" onclick="STATE.libDetailTracks.forEach(t => addToQueue(t))">+ Ajouter à la file</button>
           <button class="btn sm" onclick="openAddToPlaylistModal(STATE.libDetailTracks, decodeURIComponent('${encArg(det.artist + ' — ' + det.album)}'))">+ Ajouter à une playlist</button>
           ${STATE.user ? `<button class="btn sm" id="albStarBtn" onclick="toggleStar('album', decodeURIComponent('${alKeyEnc}'), this, true)">${det.starred ? '♥ Dans mes favoris' : '♡ Ajouter aux favoris'}</button>` : ''}
@@ -2559,6 +2573,7 @@ async function loadLibraryStarred() {
       <td><span class="row-actions">
         <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})">▶</button>
         <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])">+</button>
+        ${trackDlBtn(t)}
       </span></td>
       <td><b>${esc(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
@@ -2590,6 +2605,7 @@ async function loadLibraryRecent() {
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})">▶</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])">+</button>
+      ${trackDlBtn(t)}
     </span></td>
     <td><b>${esc(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
@@ -2803,6 +2819,7 @@ async function runGlobalSearch(q) {
           <div class="gsearch-meta"><div class="gsearch-t">${esc(t.title)}</div><div class="gsearch-s">${esc(t.artist)}${t.album ? ' — ' + esc(t.album) : ''}</div></div>
           <button class="btn sm play-btn" onclick="event.stopPropagation();addToQueue(STATE.gsTracks[${i}])" title="Ajouter à la file">+</button>
           <button class="btn sm play-btn" onclick="event.stopPropagation();openAddToPlaylistModal([STATE.gsTracks[${i}]], STATE.gsTracks[${i}].artist + ' — ' + STATE.gsTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
+          ${trackDlBtn(t)}
         </div>`).join('');
     }
     drop.innerHTML = html || '<div style="padding:12px;text-align:center;color:var(--muted);font-size:0.84rem">Aucun résultat</div>';
