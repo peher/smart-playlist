@@ -1636,6 +1636,9 @@ def create_server(
             except OSError:
                 self._send_json(404, {"error": "Fichier illisible"})
                 return
+            if file_size <= 0:
+                self._send_json(404, {"error": "Fichier audio vide ou corrompu"})
+                return
 
             range_hdr = self.headers.get("Range")
             start = 0
@@ -1969,7 +1972,7 @@ def create_server(
                     self._send_json(400 if "error" in res else 200, res)
                     return
                 if path == "/api/audio":
-                    track_path = (qs.get("path", [""])[0] or "").strip()
+                    track_path = qs.get("path", [""])[0] or ""
                     if not track_path:
                         self._send_json(400, {"error": "Paramètre path requis"})
                         return
@@ -1980,7 +1983,7 @@ def create_server(
                     self._stream_audio_file(track_path)
                     return
                 if path == "/api/cover":
-                    track_path = (qs.get("path", [""])[0] or "").strip()
+                    track_path = qs.get("path", [""])[0] or ""
                     if not track_path:
                         self._send_json(400, {"error": "Paramètre path requis"})
                         return
@@ -2038,7 +2041,7 @@ def create_server(
                     return
 
                 if path == "/api/download/track":
-                    track_path = (qs.get("path", [""])[0] or "").strip()
+                    track_path = qs.get("path", [""])[0] or ""
                     if not track_path:
                         self._send_json(400, {"error": "Paramètre path requis"})
                         return
@@ -2358,7 +2361,7 @@ def create_server(
                     return
 
                 if path == "/api/play":
-                    track_path = str(body.get("path") or "").strip()
+                    track_path = str(body.get("path") or "")
                     if not track_path:
                         self._send_json(400, {"error": "Paramètre path requis."})
                         return

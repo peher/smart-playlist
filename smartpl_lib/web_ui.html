@@ -1009,7 +1009,26 @@ function highlightPlayingRows() {
 }
 
 audioEl.addEventListener('play', () => { $('#plPlayPauseBtn').textContent = '⏸'; });
+audioEl.addEventListener('playing', () => { STATE.audioErrStreak = 0; });
 audioEl.addEventListener('pause', () => { $('#plPlayPauseBtn').textContent = '▶'; });
+audioEl.addEventListener('error', () => {
+  if (!audioEl.getAttribute('src')) return;
+  const cur = STATE.queue[STATE.queueIdx];
+  const label = cur ? `${cur.artist || '?'} — ${cur.title || '?'}` : 'ce morceau';
+  toast(`Impossible de lire « ${label} » (fichier vide ou illisible).`, true);
+  STATE.audioErrStreak = (STATE.audioErrStreak || 0) + 1;
+  if (STATE.audioErrStreak < 3) {
+    const nxt = nextTrackIndex();
+    if (nxt >= 0) {
+      setTimeout(() => {
+        if (STATE.queue[STATE.queueIdx] === cur) {
+          STATE.queueIdx = nxt;
+          startCurrentTrack();
+        }
+      }, 900);
+    }
+  }
+});
 audioEl.addEventListener('ended', () => {
   const nxt = nextTrackIndex();
   if (nxt >= 0) {

@@ -502,6 +502,8 @@ def _walk_audio_files(
                 continue
             try:
                 st = os.stat(full)
+                if st.st_size <= 0:
+                    continue
                 results.append((full, float(st.st_mtime), int(st.st_size)))
                 if progress_cb and (len(results) % 500) == 0:
                     progress_cb("walk", len(results), 0, time.monotonic() - t0)

@@ -79,11 +79,14 @@ def main() -> None:
             p = os.path.join(lib, art, alb, f"{art} - {i:02d} - {tit}.mp3")
             synth_mp3(p, expr, art, alb, tit, gen, yr, mono=mono)
 
-        # Also add a non-UTF-8 (raw Latin-1 0xe9) filename to verify graceful skip without crash
+        # Also add a non-UTF-8 (raw Latin-1 0xe9) filename AND a 0-byte empty MP3 to verify graceful skip
         bad_dir = os.path.join(lib, "BadEncoding").encode("utf-8")
         os.makedirs(bad_dir, exist_ok=True)
         bad_mp3 = os.path.join(bad_dir, b"Chanson_\xe9t\xe9.mp3")
         with open(bad_mp3, "wb") as fh:
+            fh.write(b"")
+        empty_mp3 = os.path.join(lib, "Daft Punk", "Discovery", "Ghost - 00 - Empty\\Zero.mp3")
+        with open(empty_mp3, "wb") as fh:
             fh.write(b"")
 
         # 1. Incremental index
@@ -91,6 +94,14 @@ def main() -> None:
         r1 = sync_library(conn, library_dir=lib, workers=4)
         assert r1["on_disk"] == 8 and r1["tagged"] == 8 and r1["analyzed"] == 8 and r1["errors"] == 0, r1
         assert r1["bad_encoding"] == 1 and "Chanson_été.mp3" in r1["bad_paths"][0], r1
+
+        # Verify analyze_audio refuses 0-byte MP3 instead of returning fake calm features
+        from smartpl_lib.analyzer import analyze_audio as _analyze_audio
+        try:
+            _analyze_audio(empty_mp3, duration=0.0)
+            assert False, "Expected RuntimeError on 0-byte MP3"
+        except RuntimeError:
+            pass
 
         r2 = sync_library(conn, library_dir=lib, workers=4)
         assert r2["tagged"] == 0 and r2["analyzed"] == 0 and r2["removed"] == 0, r2
@@ -475,6 +486,26 @@ def main() -> None:
                 names_cov = zf.namelist()
                 assert any(n.endswith("cover.jpg") for n in names_cov), names_cov
                 assert any(n.endswith(".mp3") for n in names_cov), names_cov
+
+            # Special characters in filename/path (backslash, %, #, &, +, ?, ;, ', ", accents) stream & download cleanly
+            spec_dir = os.path.join(lib, "Röyksopp & Co", "100% #1 + ? ; 'Test'")
+            os.makedirs(spec_dir, exist_ok=True)
+            spec_mp3 = os.path.join(spec_dir, 'Röyksopp - 01 - Back\\Come (7" #1 & + ? ;).mp3')
+            shutil.copy2(gm_path, spec_mp3)
+            sync_library(conn, library_dir=lib, tags_only=True)
+            try:
+                enc_spec = urllib.request.quote(spec_mp3, safe="-_.!~*'()")
+                req_sp = urllib.request.Request(
+                    f"{base_url}/api/audio?path={enc_spec}",
+                    headers={"Range": "bytes=0-1023"},
+                )
+                with urllib.request.urlopen(req_sp) as r_sp:
+                    assert r_sp.status == 206 and len(r_sp.read()) == 1024
+                with urllib.request.urlopen(f"{base_url}/api/download/track?path={enc_spec}") as r_sp_dl:
+                    assert r_sp_dl.status == 200 and len(r_sp_dl.read()) == os.path.getsize(spec_mp3)
+            finally:
+                os.remove(spec_mp3)
+                sync_library(conn, library_dir=lib, tags_only=True)
         finally:
             srv.shutdown()
             srv.server_close()
