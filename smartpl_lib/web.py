@@ -88,7 +88,7 @@ from .engine import (
     search_tracks,
     track_acoustic_distance,
 )
-from .rooms import ListeningRoomManager
+from .rooms import ListeningRoomManager, is_personal_broadcast_allowed
 from .subsonic import (
     SubsonicDispatcher,
     _album_key,
@@ -2150,12 +2150,19 @@ def create_server(
 ) -> ThreadingHTTPServer:
     """Create a configured ThreadingHTTPServer for smart-playlist."""
     cache = _RuntimeCache(db_path=db_path, library_dir=library_dir)
+    rooms = ListeningRoomManager()
+
+    def _on_subsonic_now_playing(user: Optional[User], track: Track, client: str) -> None:
+        if client != "Web" and user is not None and is_personal_broadcast_allowed(user):
+            rooms.sync_personal_from_external(user, _track_to_dict(track), client=client)
+
     subsonic = SubsonicDispatcher(
         db_path=db_path,
         library_dir=library_dir,
         extract_cover_fn=_extract_cover_art,
         get_analyzed_tracks_fn=cache.get_analyzed_tracks,
         load_cover_fn=cache.get_cover,
+        on_now_playing_fn=_on_subsonic_now_playing,
     )
 
     def _invalidate_all() -> None:
@@ -2164,7 +2171,6 @@ def create_server(
             subsonic.catalog._version_sig = (-1, -1.0)
 
     scanner = _LibraryScanManager(db_path=db_path, library_dir=library_dir, on_done=_invalidate_all)
-    rooms = ListeningRoomManager()
 
     def _resolve_track_dicts(conn: sqlite3.Connection, raw_paths: Any) -> List[Dict[str, Any]]:
         if isinstance(raw_paths, str):
@@ -2491,12 +2497,15 @@ def create_server(
             try:
                 if path == "/api/auth/me":
                     auth_active, user = self._resolve_auth(conn)
+                    can_bc = is_personal_broadcast_allowed(user) if (not auth_active or user is not None) else False
                     self._send_json(
                         200,
                         {
                             "auth_required": auth_active,
                             "authenticated": (not auth_active) or (user is not None),
                             "user": user.to_dict() if user else None,
+                            "can_personal_broadcast": can_bc,
+                            "auto_broadcast": bool(user is not None and is_personal_broadcast_allowed(user)),
                         },
                     )
                     return
@@ -2988,7 +2997,11 @@ def create_server(
                     tok = create_session(conn, user_ok.id, user_agent=ua)
                     self._send_json(
                         200,
-                        {"user": user_ok.to_dict()},
+                        {
+                            "user": user_ok.to_dict(),
+                            "can_personal_broadcast": is_personal_broadcast_allowed(user_ok),
+                            "auto_broadcast": is_personal_broadcast_allowed(user_ok),
+                        },
                         {"Set-Cookie": self._session_cookie_header(tok, clear=False)},
                     )
                     return
@@ -3139,6 +3152,9 @@ def create_server(
                     return
 
                 if path == "/api/rooms/broadcast":
+                    if not is_personal_broadcast_allowed(user):
+                        self._send_json(403, {"error": "La diffusion personnelle automatique est réservée au compte Pat."})
+                        return
                     rname = str(body.get("name") or "").strip()
                     tpaths = body.get("track_paths")
                     tdicts = _resolve_track_dicts(conn, tpaths) if tpaths is not None else None

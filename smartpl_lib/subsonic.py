@@ -189,8 +189,13 @@ def format_subsonic_error(
 class SubsonicCatalog:
     """Thread-safe in-memory O(1) ID catalog synchronized with SQLite tracks."""
 
-    def __init__(self, library_dir: str) -> None:
+    def __init__(
+        self,
+        library_dir: str,
+        on_now_playing_fn: Optional[Callable[[Optional[User], Track, str], None]] = None,
+    ) -> None:
         self.library_dir = os.path.abspath(library_dir)
+        self._on_now_playing_fn = on_now_playing_fn
         self._lock = threading.RLock()
         self._version_sig: Tuple[int, float] = (-1, -1.0)
         self.track_id_to_path: Dict[str, str] = {}
@@ -308,6 +313,11 @@ class SubsonicCatalog:
                 "duration": float(track.duration or 0.0),
                 "started_at": time.time(),
             }
+        if self._on_now_playing_fn is not None:
+            try:
+                self._on_now_playing_fn(user, track, (client or "Web")[:32])
+            except Exception:
+                pass
 
     def clear_now_playing(self, user_id: int) -> None:
         with self._lock:
@@ -383,10 +393,11 @@ class SubsonicDispatcher:
         extract_cover_fn: Callable[[str], Optional[Tuple[str, bytes]]],
         get_analyzed_tracks_fn: Optional[Callable[[sqlite3.Connection], List[Track]]] = None,
         load_cover_fn: Optional[Callable[[str, Optional[int]], Optional[Tuple[str, bytes, str]]]] = None,
+        on_now_playing_fn: Optional[Callable[[Optional[User], Track, str], None]] = None,
     ) -> None:
         self.db_path = db_path
         self.library_dir = os.path.abspath(library_dir)
-        self.catalog = SubsonicCatalog(self.library_dir)
+        self.catalog = SubsonicCatalog(self.library_dir, on_now_playing_fn=on_now_playing_fn)
         self._extract_cover_fn = extract_cover_fn
         self._get_analyzed_tracks_fn = get_analyzed_tracks_fn
         self._load_cover_fn = load_cover_fn

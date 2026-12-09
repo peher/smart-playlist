@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import re
 import secrets
 import threading
 import time
-import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -19,6 +20,20 @@ IDLE_ROOM_TTL_SEC = 3600.0 * 4
 MAX_QUEUE_SIZE = 400
 MAX_MESSAGES = 120
 MAX_CHAT_LEN = 300
+
+
+def is_personal_broadcast_allowed(user: Optional[User]) -> bool:
+    """Return True if this user is allowed to run a personal live broadcast room.
+
+    Defaults strictly to the `Pat` account (case-insensitive), configurable via
+    `SMARTPL_AUTO_BROADCAST_USERS` (comma-separated usernames). Also allowed in
+    single-user/solo mode (`user is None`).
+    """
+    if user is None:
+        return True
+    raw = os.environ.get("SMARTPL_AUTO_BROADCAST_USERS", "pat")
+    allowed = {u.strip().lower() for u in raw.split(",") if u.strip()}
+    return (user.username or "").strip().lower() in allowed
 
 
 def _user_identity(user: Optional[User]) -> Tuple[str, Optional[int], str, str, str]:
@@ -136,7 +151,11 @@ class ListeningRoomManager:
     def _cleanup_expired_rooms(self, now: float) -> None:
         to_delete: List[str] = []
         for rid, room in self._rooms.items():
+            self._advance_if_needed(room, now)
             self._prune_members(room, now)
+            # Keep an actively playing personal broadcast (e.g. from DSub/Symfonium) alive until track finishes
+            if room.is_personal and room.is_playing:
+                continue
             if not room.members and room.empty_since is not None:
                 if (now - room.empty_since) > EMPTY_ROOM_TTL_SEC:
                     to_delete.append(rid)
@@ -384,6 +403,38 @@ class ListeningRoomManager:
             )
             self._append_message(room, kind="system", user=user, text=intro, now=now)
             return self._serialize_full(room, now, user)
+
+    def sync_personal_from_external(
+        self,
+        user: Optional[User],
+        track: Dict[str, Any],
+        client: str = "Subsonic",
+    ) -> Optional[Dict[str, Any]]:
+        """Auto-start/update personal broadcast when an allowed user plays via Subsonic/DSub."""
+        if user is None or not is_personal_broadcast_allowed(user) or not track:
+            return None
+        now = time.time()
+        _, uid, uname, dname, _ = _user_identity(user)
+        rid = _personal_room_id(uname)
+        tpath = track.get("path") or ""
+        with self._lock:
+            existing = self._rooms.get(rid)
+            if existing and existing.is_personal:
+                cur = existing.queue[existing.current_index] if 0 <= existing.current_index < len(existing.queue) else None
+                # Avoid resetting position if stream.view + scrobble.view fire back-to-back for the same song
+                if cur and cur.get("path") == tpath and existing.is_playing and (now - existing.ref_ts) < 15.0:
+                    self._touch_member(existing, user, now, announce=False)
+                    return self._serialize_full(existing, now, user)
+        return self.create_room(
+            user=user,
+            name=f"Écoute de {dname}",
+            mode="broadcast",
+            tracks=[track],
+            current_index=0,
+            position=0.0,
+            is_playing=True,
+            is_personal=True,
+        )
 
     def get_room(
         self,

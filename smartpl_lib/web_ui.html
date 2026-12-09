@@ -1098,6 +1098,9 @@ function playQueue(tracks, index = 0, seekSec = 0) {
   STATE.queueIdx = Math.max(0, Math.min(index, STATE.queue.length - 1));
   updateQueueBadge();
   startCurrentTrack({ seekSec });
+  if (STATE.autoBroadcast && !STATE.personalBroadcastPaused) {
+    _ensureAutoBroadcast(STATE.queue, STATE.queueIdx, seekSec || 0);
+  }
 }
 
 function addToQueue(track) {
@@ -2771,6 +2774,7 @@ function renderAuthHeader() {
     $('#menuBtn').textContent = '⚙ Menu ▾';
   }
   updatePlayerFavBtn();
+  if (typeof updateRoomsHeaderUI === 'function') updateRoomsHeaderUI();
 }
 
 $('#loginForm').addEventListener('submit', async ev => {
@@ -2786,6 +2790,9 @@ $('#loginForm').addEventListener('submit', async ev => {
       }),
     });
     STATE.user = res.user;
+    STATE.canPersonalBroadcast = Boolean(res.can_personal_broadcast);
+    STATE.autoBroadcast = Boolean(res.auto_broadcast);
+    STATE.personalBroadcastPaused = false;
     $('#loginPass').value = '';
     hideLoginOverlay();
     renderAuthHeader();
@@ -2798,8 +2805,15 @@ $('#loginForm').addEventListener('submit', async ev => {
 
 $('#logoutBtn').addEventListener('click', async () => {
   closeHeaderMenu();
+  if (STATE.activeRoom) {
+    const isPersonalHost = Boolean(STATE.activeRoom.is_personal && STATE.activeRoom.permissions && STATE.activeRoom.permissions.is_host);
+    leaveListeningRoom({ silent: true, closeIfHost: isPersonalHost });
+  }
   try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
   STATE.user = null;
+  STATE.canPersonalBroadcast = false;
+  STATE.autoBroadcast = false;
+  STATE.personalBroadcastPaused = false;
   STATE.starredSet = new Set();
   audioEl.pause();
   renderAuthHeader();
@@ -3154,6 +3168,8 @@ async function initAll() {
     const me = await api('/api/auth/me');
     STATE.authRequired = Boolean(me.auth_required);
     STATE.user = me.user || null;
+    STATE.canPersonalBroadcast = Boolean(me.can_personal_broadcast);
+    STATE.autoBroadcast = Boolean(me.auto_broadcast);
     renderAuthHeader();
     if (STATE.authRequired && !me.authenticated) {
       showLoginOverlay();
@@ -4195,6 +4211,10 @@ STATE.roomUnread = 0;
 STATE.roomLastSeenSeq = 0;
 STATE.roomAutoplayBlocked = false;
 STATE.roomDriftMs = 0;
+STATE.canPersonalBroadcast = false;
+STATE.autoBroadcast = false;
+STATE.personalBroadcastPaused = false;
+let _autoBroadcastInFlight = false;
 
 let _roomSyncingAudio = false;
 let _roomPollAbort = null;
@@ -4266,6 +4286,7 @@ function updateRoomsHeaderUI() {
   }
 
   if (bcBtn) {
+    bcBtn.style.display = STATE.canPersonalBroadcast ? '' : 'none';
     bcBtn.classList.toggle('live-on', isPersonalHost);
     bcBtn.textContent = isPersonalHost ? '📡 LIVE' : '📡';
     bcBtn.title = isPersonalHost
@@ -4378,7 +4399,7 @@ function _syncAudioToRoom(room, forceHard = false) {
   _updateRoomSyncBar();
 }
 
-function _applyRoomSnapshot(snap, { fromJoin = false } = {}) {
+function _applyRoomSnapshot(snap, { fromJoin = false, skipAudioSync = false } = {}) {
   const prevId = STATE.activeRoom ? STATE.activeRoom.id : null;
   STATE.activeRoom = snap;
 
@@ -4410,7 +4431,7 @@ function _applyRoomSnapshot(snap, { fromJoin = false } = {}) {
   _updateRoomPlayerLock();
   updateRoomsHeaderUI();
 
-  _syncAudioToRoom(snap, fromJoin);
+  if (!skipAudioSync) _syncAudioToRoom(snap, fromJoin);
 
   if (STATE.roomDrawerOpen) renderRoomDrawer();
   if ($('#queueModalBg').classList.contains('open')) renderQueueModal();
@@ -4496,12 +4517,45 @@ async function loadRoomsList() {
   } catch {}
 }
 
+async function _ensureAutoBroadcast(tracks, index, seekSec = 0) {
+  if (!STATE.autoBroadcast || STATE.personalBroadcastPaused || STATE.activeRoom || _autoBroadcastInFlight) return;
+  if (!tracks || !tracks.length) return;
+  _autoBroadcastInFlight = true;
+  try {
+    const t0 = Date.now();
+    const res = await fetch('/api/rooms/broadcast', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        track_paths: tracks.map(t => t.path),
+        current_index: Math.max(0, index),
+        position: seekSec || 0,
+        is_playing: true,
+      }),
+    });
+    const t1 = Date.now();
+    const snap = await res.json();
+    if (!res.ok) return;
+    if (STATE.personalBroadcastPaused || STATE.activeRoom) return;
+    _recordClockOffset(snap.server_ts, t0, t1);
+    _roomAudioPath = (tracks[index] && tracks[index].path) || '';
+    _applyRoomSnapshot(snap, { fromJoin: true, skipAudioSync: true });
+    _startRoomLoops(snap.id);
+    loadNowPlaying();
+  } catch {
+  } finally {
+    _autoBroadcastInFlight = false;
+  }
+}
+
 async function startMyBroadcast() {
   try {
     if (STATE.activeRoom && STATE.activeRoom.is_personal && STATE.activeRoom.permissions && STATE.activeRoom.permissions.is_host) {
+      STATE.personalBroadcastPaused = true;
       await leaveListeningRoom({ closeIfHost: true, keepPlaying: true });
       return;
     }
+    STATE.personalBroadcastPaused = false;
     if (STATE.activeRoom) {
       await leaveListeningRoom({ silent: true, keepPlaying: true });
     }
@@ -4521,7 +4575,7 @@ async function startMyBroadcast() {
     if (!res.ok) throw new Error(snap.error || `HTTP ${res.status}`);
     _recordClockOffset(snap.server_ts, t0, t1);
     _roomAudioPath = (STATE.queue[STATE.queueIdx] && STATE.queue[STATE.queueIdx].path) || '';
-    _applyRoomSnapshot(snap, { fromJoin: true });
+    _applyRoomSnapshot(snap, { fromJoin: true, skipAudioSync: true });
     _startRoomLoops(snap.id);
     openRoomDrawer();
     loadNowPlaying();
@@ -4598,6 +4652,7 @@ async function leaveListeningRoom({ silent = false, closeIfHost = false, keepPla
   if (!room) return;
   const rid = room.id;
   const wasBroadcast = Boolean(room.is_personal && room.permissions && room.permissions.is_host && closeIfHost);
+  if (wasBroadcast && !silent) STATE.personalBroadcastPaused = true;
   _clearLocalRoomState({ keepPlaying });
   try {
     await fetch(`/api/rooms/${encodeURIComponent(rid)}/leave`, {
@@ -4608,7 +4663,7 @@ async function leaveListeningRoom({ silent = false, closeIfHost = false, keepPla
   } catch {}
   loadNowPlaying();
   if (!silent) {
-    toast(wasBroadcast ? '📡 Diffusion en direct arrêtée.' : 'Vous avez quitté le salon d\'écoute.');
+    toast(wasBroadcast ? '📡 Diffusion en direct mise en pause pour cette session (cliquez sur 📡 pour la réactiver).' : 'Vous avez quitté le salon d\'écoute.');
   }
 }
 
@@ -4846,14 +4901,17 @@ function renderRoomDrawer() {
         }).join('')
       : '<div style="color:var(--muted);font-size:0.83rem;padding:10px 4px">Aucun salon actif pour le moment.</div>';
 
-    body.innerHTML = `
+    const personalCardHtml = STATE.canPersonalBroadcast ? `
       <div class="room-card live-card">
-        <div style="font-weight:700;font-size:0.92rem">📡 Diffuser mon écoute en direct</div>
+        <div style="font-weight:700;font-size:0.92rem">📡 Mon écoute en direct (automatique)</div>
         <div style="font-size:0.8rem;color:var(--muted)">
-          Crée votre salon personnel synchronisé avec votre lecteur. Les autres utilisateurs peuvent vous rejoindre pour entendre exactement ce que vous écoutez, <b>sans pouvoir modifier la lecture ni la file</b>.
+          Dès que vous lancez un morceau (Web ou DSub/Symfonium), votre salon personnel s'ouvre automatiquement : les autres peuvent vous rejoindre en synchro <b>sans rien modifier</b>.
         </div>
-        <button class="btn primary" id="startMyBroadcastBtn">📡 Démarrer ma diffusion</button>
-      </div>
+        <button class="btn primary" id="startMyBroadcastBtn">${STATE.personalBroadcastPaused ? '📡 Réactiver ma diffusion' : '📡 Démarrer ma diffusion maintenant'}</button>
+      </div>` : '';
+
+    body.innerHTML = `
+      ${personalCardHtml}
 
       <div>
         <div style="font-size:0.76rem;text-transform:uppercase;letter-spacing:0.4px;color:var(--muted);font-weight:700;margin-bottom:6px">Salons actifs (${rooms.length})</div>
@@ -4878,7 +4936,7 @@ function renderRoomDrawer() {
         <button class="btn primary" id="createRoomBtn">📻 Créer le salon</button>
       </div>
     `;
-    $('#startMyBroadcastBtn').addEventListener('click', () => startMyBroadcast());
+    if ($('#startMyBroadcastBtn')) $('#startMyBroadcastBtn').addEventListener('click', () => startMyBroadcast());
     $('#createRoomBtn').addEventListener('click', () => {
       const name = ($('#newRoomName').value || '').trim();
       const mode = $('#newRoomMode').value;

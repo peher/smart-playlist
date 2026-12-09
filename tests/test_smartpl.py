@@ -836,9 +836,26 @@ def main() -> None:
             # Clean up private playlist
             op_alice.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
 
-            # 8c. Synchronized Listening Rooms, Personal Broadcast & Lightweight Chat
+            # 8c. Synchronized Listening Rooms, Pat-only Auto Personal Broadcast & Lightweight Chat
             bp_path = by_title["Bass Pulse"].path
-            bc_room = json.loads(op_alice.open(urllib.request.Request(
+            me_pat = json.loads(op_pat.open(f"{burl}/api/auth/me").read().decode("utf-8"))
+            me_alice = json.loads(op_alice.open(f"{burl}/api/auth/me").read().decode("utf-8"))
+            assert me_pat["can_personal_broadcast"] is True and me_pat["auto_broadcast"] is True, me_pat
+            assert me_alice["can_personal_broadcast"] is False and me_alice["auto_broadcast"] is False, me_alice
+
+            # Non-Pat users cannot open a personal broadcast room (403)
+            try:
+                op_alice.open(urllib.request.Request(
+                    f"{burl}/api/rooms/broadcast",
+                    data=json.dumps({"track_paths": [gm_path], "is_playing": True}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                ))
+                assert False, "Non-Pat user must get 403 on /api/rooms/broadcast"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+
+            bc_room = json.loads(op_pat.open(urllib.request.Request(
                 f"{burl}/api/rooms/broadcast",
                 data=json.dumps({
                     "track_paths": [gm_path, bp_path],
@@ -849,18 +866,18 @@ def main() -> None:
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )).read().decode("utf-8"))
-            assert bc_room["id"] == "live-alice" and bc_room["is_personal"] is True and bc_room["mode"] == "broadcast"
+            assert bc_room["id"] == "live-pat" and bc_room["is_personal"] is True and bc_room["mode"] == "broadcast"
             assert bc_room["permissions"]["can_control"] is True and len(bc_room["queue"]) == 2
 
             # Visible in /api/rooms and /api/now-playing
             rooms_list = json.loads(op_bob.open(f"{burl}/api/rooms").read().decode("utf-8"))
-            assert any(r["id"] == "live-alice" and r["is_personal"] is True for r in rooms_list["rooms"]), rooms_list
+            assert any(r["id"] == "live-pat" and r["is_personal"] is True for r in rooms_list["rooms"]), rooms_list
             np_with_rooms = json.loads(op_bob.open(f"{burl}/api/now-playing").read().decode("utf-8"))
-            assert any(r["id"] == "live-alice" for r in np_with_rooms.get("rooms", [])), np_with_rooms
+            assert any(r["id"] == "live-pat" for r in np_with_rooms.get("rooms", [])), np_with_rooms
 
-            # Bob joins Alice's personal broadcast: read-only (cannot control or add to queue), CAN chat & react
+            # Bob joins Pat's personal broadcast: read-only (cannot control or add to queue), CAN chat & react
             bob_bc = json.loads(op_bob.open(urllib.request.Request(
-                f"{burl}/api/rooms/live-alice/join",
+                f"{burl}/api/rooms/live-pat/join",
                 data=b"{}",
                 headers={"Content-Type": "application/json"},
                 method="POST",
@@ -868,8 +885,8 @@ def main() -> None:
             assert bob_bc["listener_count"] == 2
             assert bob_bc["permissions"]["can_control"] is False and bob_bc["permissions"]["can_add_queue"] is False
             for bad_url, bad_body in (
-                (f"{burl}/api/rooms/live-alice/state", {"action": "pause"}),
-                (f"{burl}/api/rooms/live-alice/queue", {"action": "add", "track_paths": [gm_path]}),
+                (f"{burl}/api/rooms/live-pat/state", {"action": "pause"}),
+                (f"{burl}/api/rooms/live-pat/queue", {"action": "add", "track_paths": [gm_path]}),
             ):
                 try:
                     op_bob.open(urllib.request.Request(
@@ -884,36 +901,36 @@ def main() -> None:
 
             # Chat + Emoji reaction
             chat_res = json.loads(op_bob.open(urllib.request.Request(
-                f"{burl}/api/rooms/live-alice/chat",
-                data=json.dumps({"text": "Super morceau Alice !"}).encode("utf-8"),
+                f"{burl}/api/rooms/live-pat/chat",
+                data=json.dumps({"text": "Super morceau Pat !"}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )).read().decode("utf-8"))
-            assert chat_res["message"]["kind"] == "chat" and chat_res["message"]["text"] == "Super morceau Alice !"
+            assert chat_res["message"]["kind"] == "chat" and chat_res["message"]["text"] == "Super morceau Pat !"
             react_res = json.loads(op_bob.open(urllib.request.Request(
-                f"{burl}/api/rooms/live-alice/chat",
+                f"{burl}/api/rooms/live-pat/chat",
                 data=json.dumps({"emoji": "🔥"}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )).read().decode("utf-8"))
             assert react_res["message"]["kind"] == "react" and react_res["message"]["emoji"] == "🔥"
 
-            # Alice pauses & closes her personal broadcast
-            alice_pause = json.loads(op_alice.open(urllib.request.Request(
-                f"{burl}/api/rooms/live-alice/state",
+            # Pat pauses & closes his personal broadcast
+            pat_pause = json.loads(op_pat.open(urllib.request.Request(
+                f"{burl}/api/rooms/live-pat/state",
                 data=json.dumps({"action": "pause", "position": 20.0}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )).read().decode("utf-8"))
-            assert alice_pause["is_playing"] is False and abs(alice_pause["position"] - 20.0) < 0.5
-            op_alice.open(urllib.request.Request(
-                f"{burl}/api/rooms/live-alice/leave",
+            assert pat_pause["is_playing"] is False and abs(pat_pause["position"] - 20.0) < 0.5
+            op_pat.open(urllib.request.Request(
+                f"{burl}/api/rooms/live-pat/leave",
                 data=json.dumps({"close_if_host": True}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             ))
             try:
-                op_bob.open(f"{burl}/api/rooms/live-alice")
+                op_bob.open(f"{burl}/api/rooms/live-pat")
                 assert False, "Closed personal broadcast should return 404"
             except urllib.error.HTTPError as he:
                 assert he.code == 404
@@ -1074,6 +1091,11 @@ def main() -> None:
             )
             with urllib.request.urlopen(req_sub_rng) as r_sr:
                 assert r_sr.status == 206 and len(r_sr.read()) == 512
+            # Pat streaming via Subsonic/DSub must automatically open Pat's live broadcast room
+            auto_rooms = json.loads(op_bob.open(f"{burl}/api/rooms").read().decode("utf-8"))["rooms"]
+            pat_auto = next((r for r in auto_rooms if r["id"] == "live-pat"), None)
+            assert pat_auto is not None and pat_auto["is_playing"] is True and pat_auto["mode"] == "broadcast", auto_rooms
+            assert pat_auto["current_track"]["path"] == gm_path, pat_auto
             with urllib.request.urlopen(f"{burl}/rest/download.view?{auth_q}&id={gm_id}") as r_dl:
                 assert r_dl.status == 200 and "attachment" in (r_dl.headers.get("Content-Disposition") or "")
                 assert len(r_dl.read()) == os.path.getsize(gm_path)
