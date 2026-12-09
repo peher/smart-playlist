@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
 import os
+import random
 import re
 import sqlite3
 import tempfile
 import threading
+import time
 import unicodedata
 import urllib.parse
+import urllib.request
 import webbrowser
 import zipfile
 from http import HTTPStatus
@@ -48,6 +52,8 @@ from .db import (
     _row_to_track,
     add_tracks_to_playlist,
     delete_playlist,
+    get_cached_lyrics,
+    get_personal_stats,
     get_playlist,
     get_playlist_track_paths,
     get_recent_plays,
@@ -62,18 +68,22 @@ from .db import (
     record_play,
     remove_track_from_playlist,
     rename_playlist,
+    save_cached_lyrics,
     save_playlist,
     star_item,
     sync_library,
     unstar_item,
+    update_playlist_collaborative,
     update_playlist_visibility,
 )
 from .engine import (
     MOODS,
     CustomCriteria,
+    camelot_transition_cost,
     generate_custom_playlist,
     generate_mood_playlist,
     generate_similar_playlist,
+    order_tracks,
     search_artists,
     search_tracks,
     track_acoustic_distance,
@@ -101,6 +111,77 @@ FAVICON_SVG = (
     b"<circle cx='41.5' cy='38' r='5.5' fill='url(#g)'/>"
     b"</svg>"
 )
+
+PWA_MANIFEST_BYTES = json.dumps(
+    {
+        "name": "smart-playlist — Bibliothèque musicale",
+        "short_name": "smart-playlist",
+        "description": "Bibliothèque musicale, radio acoustique et playlists intelligentes",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "background_color": "#0d1117",
+        "theme_color": "#0d1117",
+        "lang": "fr",
+        "icons": [
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/favicon.ico", "sizes": "any", "type": "image/svg+xml"},
+        ],
+    },
+    ensure_ascii=False,
+).encode("utf-8")
+
+PWA_SW_JS = (
+    b"const CACHE_NAME = 'smartpl-static-v1';\n"
+    b"const STATIC_ASSETS = ['/manifest.json', '/favicon.ico', '/icon-192.png', '/icon-512.png'];\n"
+    b"self.addEventListener('install', ev => {\n"
+    b"  ev.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(STATIC_ASSETS)).catch(() => {}));\n"
+    b"  self.skipWaiting();\n"
+    b"});\n"
+    b"self.addEventListener('activate', ev => {\n"
+    b"  ev.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))));\n"
+    b"  self.clients.claim();\n"
+    b"});\n"
+    b"self.addEventListener('fetch', ev => {\n"
+    b"  const url = new URL(ev.request.url);\n"
+    b"  if (ev.request.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return;\n"
+    b"  if (STATIC_ASSETS.includes(url.pathname)) {\n"
+    b"    ev.respondWith(caches.match(ev.request).then(r => r || fetch(ev.request)));\n"
+    b"  }\n"
+    b"});\n"
+)
+
+_PWA_ICON_CACHE: Dict[int, Tuple[str, bytes]] = {}
+
+
+def _get_pwa_icon(size: int) -> Tuple[str, bytes]:
+    if size in _PWA_ICON_CACHE:
+        return _PWA_ICON_CACHE[size]
+    try:
+        from PIL import Image, ImageDraw  # type: ignore
+
+        img = Image.new("RGBA", (size, size), (13, 17, 23, 255))
+        draw = ImageDraw.Draw(img)
+        s = size / 64.0
+        # Concentric vinyl grooves
+        draw.ellipse([8 * s, 8 * s, 56 * s, 56 * s], outline=(88, 166, 255, 110), width=max(2, int(round(3 * s))))
+        draw.ellipse([14 * s, 14 * s, 50 * s, 50 * s], outline=(163, 113, 247, 90), width=max(1, int(round(2 * s))))
+        # Musical note stems + beam
+        lw = max(3, int(round(4.5 * s)))
+        draw.line([(26 * s, 42 * s), (26 * s, 21 * s)], fill=(88, 166, 255, 255), width=lw)
+        draw.line([(46 * s, 36 * s), (46 * s, 17 * s)], fill=(163, 113, 247, 255), width=lw)
+        draw.line([(26 * s, 21 * s), (46 * s, 17 * s)], fill=(126, 140, 251, 255), width=max(4, int(round(5 * s))))
+        r1 = 5.8 * s
+        draw.ellipse([21.5 * s - r1, 43 * s - r1, 21.5 * s + r1, 43 * s + r1], fill=(88, 166, 255, 255))
+        draw.ellipse([41.5 * s - r1, 38 * s - r1, 41.5 * s + r1, 38 * s + r1], fill=(163, 113, 247, 255))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        res = ("image/png", buf.getvalue())
+    except Exception:
+        res = ("image/svg+xml", FAVICON_SVG)
+    _PWA_ICON_CACHE[size] = res
+    return res
 
 _SORT_COLUMNS = {
     "artist": "artist",
@@ -820,10 +901,569 @@ def _query_artist_detail(
     }
 
 
-def _build_playlist_detail(conn: sqlite3.Connection, pl_id: int) -> Optional[Dict[str, Any]]:
-    pl, tracks = get_playlist(conn, pl_id)
+def _evaluate_smart_playlist(
+    conn: sqlite3.Connection,
+    params: Dict[str, Any],
+    user: Optional[User] = None,
+    analyzed_tracks: Optional[List[Track]] = None,
+) -> List[Track]:
+    """Evaluate a dynamic Smart Playlist's rules against the live library."""
+    rules = params if isinstance(params, dict) else {}
+    source = str(rules.get("source") or "all").strip().lower()
+    mood_key = str(rules.get("mood") or "").strip().lower()
+    order_mode = str(rules.get("order") or "flow").strip().lower()
+    limit = min(200, max(5, int(rules.get("limit") or 40)))
+    max_per_artist = int(rules.get("max_per_artist") if rules.get("max_per_artist") is not None else 2)
+
+    def _opt_f(k: str) -> Optional[float]:
+        v = rules.get(k)
+        return float(v) if v not in (None, "") else None
+
+    def _opt_i(k: str) -> Optional[int]:
+        v = rules.get(k)
+        return int(v) if v not in (None, "") else None
+
+    bpm_min = _opt_f("bpm_min")
+    bpm_max = _opt_f("bpm_max")
+    e_min = _opt_f("energy_min")
+    e_max = _opt_f("energy_max")
+    ac_min = _opt_f("acoustic_min")
+    vo_min = _opt_f("vocal_min")
+    vo_max = _opt_f("vocal_max")
+    year_min = _opt_i("year_min")
+    year_max = _opt_i("year_max")
+    key_mode = str(rules.get("key_mode") or "").strip().lower() or None
+    genre_raw = rules.get("genre") or rules.get("genres") or ""
+    if isinstance(genre_raw, list):
+        genres = [str(g).strip() for g in genre_raw if str(g).strip()]
+    else:
+        genres = [g.strip() for g in str(genre_raw).split(",") if g.strip()]
+
+    if source == "mood" and mood_key in MOODS:
+        pool = analyzed_tracks if analyzed_tracks is not None else load_tracks(conn, analyzed_only=True)
+        return generate_mood_playlist(
+            pool,
+            mood_key,
+            target_minutes=None,
+            target_count=limit,
+            max_per_artist=max_per_artist,
+            genres=genres or None,
+            year_min=year_min,
+            year_max=year_max,
+            order_mode=order_mode if order_mode in ("flow", "ramp_up", "ramp_down", "relevance") else MOODS[mood_key].default_order,
+        )
+
+    where: List[str] = []
+    args: List[Any] = []
+
+    if source == "starred":
+        if user is not None:
+            where.append("path IN (SELECT item_key FROM user_stars WHERE user_id = ? AND item_type = 'track')")
+            args.append(user.id)
+        else:
+            where.append("path IN (SELECT item_key FROM user_stars WHERE item_type = 'track')")
+    elif source == "unplayed":
+        if user is not None:
+            where.append("path NOT IN (SELECT DISTINCT track_path FROM play_history WHERE user_id = ?)")
+            args.append(user.id)
+        else:
+            where.append("path NOT IN (SELECT DISTINCT track_path FROM play_history)")
+    elif source == "recent_added":
+        days = max(1, int(rules.get("days") or 30))
+        where.append("added_at >= ?")
+        args.append(time.time() - days * 86400.0)
+
+    if bpm_min is not None:
+        where.append("analyzed = 1 AND bpm >= ?")
+        args.append(bpm_min)
+    if bpm_max is not None:
+        where.append("analyzed = 1 AND bpm > 0 AND bpm <= ?")
+        args.append(bpm_max)
+    if e_min is not None:
+        where.append("analyzed = 1 AND energy >= ?")
+        args.append(e_min)
+    if e_max is not None:
+        where.append("analyzed = 1 AND energy <= ?")
+        args.append(e_max)
+    if ac_min is not None:
+        where.append("analyzed = 1 AND acousticness >= ?")
+        args.append(ac_min)
+    if vo_min is not None:
+        where.append("analyzed = 1 AND vocalness >= ?")
+        args.append(vo_min)
+    if vo_max is not None:
+        where.append("analyzed = 1 AND vocalness <= ?")
+        args.append(vo_max)
+    if year_min is not None:
+        where.append("year IS NOT NULL AND year >= ?")
+        args.append(year_min)
+    if year_max is not None:
+        where.append("year IS NOT NULL AND year <= ?")
+        args.append(year_max)
+    if key_mode in ("major", "minor"):
+        where.append("analyzed = 1 AND key_mode = ?")
+        args.append(key_mode)
+
+    sql_where = (" WHERE " + " AND ".join(where)) if where else ""
+    order_sql = "ORDER BY added_at DESC" if (source == "recent_added" or order_mode == "recent_added") else "ORDER BY RANDOM()"
+    rows = conn.execute(f"SELECT * FROM tracks{sql_where} {order_sql} LIMIT ?", args + [max(limit * 6, 300)]).fetchall()
+    cands = [_row_to_track(r) for r in rows]
+
+    if genres:
+        gkeys = [normalize_search(g) for g in genres]
+        cands = [t for t in cands if any(gk in normalize_search(t.genre) for gk in gkeys)]
+
+    # Enforce artist diversity when selecting down to `limit`
+    selected: List[Track] = []
+    art_counts: Dict[str, int] = {}
+    for t in cands:
+        ak = normalize_search(t.artist) or t.path
+        if max_per_artist > 0 and art_counts.get(ak, 0) >= max_per_artist:
+            continue
+        selected.append(t)
+        art_counts[ak] = art_counts.get(ak, 0) + 1
+        if len(selected) >= limit:
+            break
+    if len(selected) < limit:
+        seen = {t.path for t in selected}
+        for t in cands:
+            if t.path not in seen:
+                selected.append(t)
+                if len(selected) >= limit:
+                    break
+
+    if not selected:
+        return []
+    if order_mode in ("flow", "ramp_up", "ramp_down"):
+        analyzed_sub = [t for t in selected if t.analyzed]
+        unanalyzed_sub = [t for t in selected if not t.analyzed]
+        if len(analyzed_sub) >= 3:
+            analyzed_sub = order_tracks(analyzed_sub, mode=order_mode)
+        return analyzed_sub + unanalyzed_sub
+    return selected
+
+
+def _resolve_playlist_tracks(
+    conn: sqlite3.Connection,
+    pl: Any,
+    static_tracks: List[Track],
+    user: Optional[User] = None,
+    analyzed_tracks: Optional[List[Track]] = None,
+) -> List[Track]:
+    if getattr(pl, "is_smart", False):
+        return _evaluate_smart_playlist(conn, pl.params, user=user, analyzed_tracks=analyzed_tracks)
+    return static_tracks
+
+
+def _query_radio_next(
+    conn: sqlite3.Connection,
+    seed_path: str,
+    exclude_paths: List[str],
+    limit: int = 3,
+    analyzed_tracks: Optional[List[Track]] = None,
+) -> Dict[str, Any]:
+    """Pick the next smooth acoustically-similar track(s) for Infinite Radio / Auto-DJ."""
+    limit = min(10, max(1, int(limit or 3)))
+    excluded = set(exclude_paths or [])
+    if seed_path:
+        excluded.add(seed_path)
+
+    seed_row = conn.execute("SELECT * FROM tracks WHERE path = ?", (seed_path,)).fetchone() if seed_path else None
+    seed = _row_to_track(seed_row) if seed_row else None
+    seed_artist = normalize_search(seed.artist) if seed else ""
+
+    # Avoid artists from the most recently played tracks in exclude_paths
+    recent_artists: set[str] = set()
+    if seed_artist:
+        recent_artists.add(seed_artist)
+    tail = [p for p in (exclude_paths or [])[-4:] if p]
+    if tail:
+        ph = ",".join("?" for _ in tail)
+        for r in conn.execute(f"SELECT artist FROM tracks WHERE path IN ({ph})", tuple(tail)).fetchall():
+            na = normalize_search(r["artist"])
+            if na:
+                recent_artists.add(na)
+
+    picked: List[Track] = []
+    if seed and seed.analyzed:
+        pool = analyzed_tracks if analyzed_tracks is not None else load_tracks(conn, analyzed_only=True)
+        scored: List[Tuple[float, Track]] = []
+        for t in pool:
+            if t.path in excluded:
+                continue
+            d = track_acoustic_distance(seed, t) + 0.35 * camelot_transition_cost(seed, t)
+            na = normalize_search(t.artist)
+            if na and na in recent_artists:
+                d += 1.6
+            scored.append((d, t))
+        scored.sort(key=lambda x: x[0])
+        # Pick with gentle randomness from top matches so infinite radio stays fresh
+        top_window = scored[: max(18, limit * 8)]
+        rng = random.Random()
+        used_art: set[str] = set()
+        while top_window and len(picked) < limit:
+            k = min(len(top_window), 8)
+            weights = [1.0 / (idx + 1.0) for idx in range(k)]
+            chosen_idx = rng.choices(range(k), weights=weights, k=1)[0]
+            _, cand = top_window.pop(chosen_idx)
+            na = normalize_search(cand.artist)
+            if na and na in used_art and len(top_window) > limit:
+                continue
+            picked.append(cand)
+            if na:
+                used_art.add(na)
+
+    if len(picked) < limit:
+        # Fallback: same genre or random unexcluded tracks
+        need = limit - len(picked)
+        for p in picked:
+            excluded.add(p.path)
+        fallback_rows: List[sqlite3.Row] = []
+        if seed and seed.genre:
+            fallback_rows = conn.execute(
+                "SELECT * FROM tracks WHERE LOWER(genre) = LOWER(?) ORDER BY RANDOM() LIMIT ?",
+                (seed.genre, need * 6 + 20),
+            ).fetchall()
+        if len(fallback_rows) < need * 2:
+            fallback_rows.extend(
+                conn.execute("SELECT * FROM tracks ORDER BY RANDOM() LIMIT ?", (need * 6 + 30,)).fetchall()
+            )
+        for r in fallback_rows:
+            if r["path"] in excluded:
+                continue
+            picked.append(_row_to_track(r))
+            excluded.add(r["path"])
+            if len(picked) >= limit:
+                break
+
+    return {"tracks": [_track_to_dict(t) for t in picked]}
+
+
+def _query_quick_mix(
+    conn: sqlite3.Connection,
+    kind: str,
+    count: int = 25,
+    user: Optional[User] = None,
+    analyzed_tracks: Optional[List[Track]] = None,
+) -> Dict[str, Any]:
+    """Generate an instant 1-click mix from the Bibliothèque header."""
+    clean_kind = (kind or "").strip().lower()
+    count = min(60, max(5, int(count or 25)))
+    if clean_kind in MOODS:
+        pool = analyzed_tracks if analyzed_tracks is not None else load_tracks(conn, analyzed_only=True)
+        tracks = generate_mood_playlist(
+            pool,
+            clean_kind,
+            target_minutes=None,
+            target_count=count,
+            max_per_artist=2,
+            order_mode=MOODS[clean_kind].default_order,
+        )
+        return {"kind": clean_kind, "label": MOODS[clean_kind].label, "tracks": [_track_to_dict(t) for t in tracks]}
+
+    if clean_kind == "favorites":
+        tracks = _evaluate_smart_playlist(
+            conn,
+            {"source": "starred", "limit": count, "order": "flow", "max_per_artist": 2},
+            user=user,
+            analyzed_tracks=analyzed_tracks,
+        )
+        return {"kind": "favorites", "label": "Mix de mes favoris", "tracks": [_track_to_dict(t) for t in tracks]}
+
+    if clean_kind == "forgotten":
+        tracks = _evaluate_smart_playlist(
+            conn,
+            {"source": "unplayed", "limit": count, "order": "flow", "max_per_artist": 1},
+            user=user,
+            analyzed_tracks=analyzed_tracks,
+        )
+        return {"kind": "forgotten", "label": "Oubliés de la bibliothèque", "tracks": [_track_to_dict(t) for t in tracks]}
+
+    if clean_kind == "recent_added":
+        tracks = _evaluate_smart_playlist(
+            conn,
+            {"source": "recent_added", "days": 90, "limit": count, "order": "recent_added", "max_per_artist": 2},
+            user=user,
+            analyzed_tracks=analyzed_tracks,
+        )
+        if not tracks:
+            rows = conn.execute("SELECT * FROM tracks ORDER BY added_at DESC LIMIT ?", (count,)).fetchall()
+            tracks = [_row_to_track(r) for r in rows]
+        return {"kind": "recent_added", "label": "Ajouts récents", "tracks": [_track_to_dict(t) for t in tracks]}
+
+    return {"error": f"Mix inconnu : {clean_kind}"}
+
+
+def _format_lrc_ts(ms: int) -> str:
+    ms = max(0, int(ms))
+    m = ms // 60000
+    s = (ms % 60000) / 1000.0
+    return f"[{m:02d}:{s:05.2f}]"
+
+
+def _extract_embedded_lyrics(mp3_path: str) -> Tuple[str, str]:
+    """Read USLT (plain) and SYLT (synced) lyrics frames embedded in an MP3."""
+    plain = ""
+    synced = ""
+    try:
+        tags = ID3(mp3_path)
+    except (ID3NoHeaderError, OSError, Exception):
+        return "", ""
+
+    for frame in tags.getall("USLT"):
+        txt = (getattr(frame, "text", None) or "").strip()
+        if txt:
+            plain = txt
+            break
+
+    for frame in tags.getall("SYLT"):
+        entries = getattr(frame, "text", None) or []
+        if entries:
+            fmt = getattr(frame, "format", 2)  # 2 = milliseconds
+            lines = []
+            for text_part, ts in entries:
+                ms = int(ts) if fmt == 2 else int(ts)
+                lines.append(f"{_format_lrc_ts(ms)} {str(text_part).strip()}")
+            if lines:
+                synced = "\n".join(lines)
+                break
+
+    if not plain and synced:
+        plain = re.sub(r"^\[\d{2}:\d{2}(?:\.\d{1,3})?\]\s*", "", synced, flags=re.MULTILINE).strip()
+    return plain, synced
+
+
+def _fetch_lyrics(conn: sqlite3.Connection, tr: Track, refresh: bool = False) -> Dict[str, Any]:
+    """Retrieve lyrics: embedded ID3 tags -> SQLite cache -> LRCLIB online fallback."""
+    emb_plain, emb_synced = _extract_embedded_lyrics(tr.path)
+    if emb_plain or emb_synced:
+        return {
+            "found": True,
+            "plain": emb_plain,
+            "synced": emb_synced,
+            "source": "tags",
+        }
+
+    cached = get_cached_lyrics(conn, tr.path)
+    if cached and not refresh:
+        age = time.time() - cached["fetched_at"]
+        has_any = bool(cached["plain"] or cached["synced"])
+        if has_any or age < 7 * 86400.0:
+            return {
+                "found": has_any,
+                "plain": cached["plain"],
+                "synced": cached["synced"],
+                "source": cached["source"] or ("lrclib" if has_any else "none"),
+            }
+
+    plain = ""
+    synced = ""
+    source = "none"
+    if tr.artist and tr.title:
+        try:
+            q_params: Dict[str, str] = {
+                "artist_name": tr.artist,
+                "track_name": tr.title,
+            }
+            if tr.album:
+                q_params["album_name"] = tr.album
+            if tr.duration and tr.duration > 10:
+                q_params["duration"] = str(int(round(tr.duration)))
+            url = "https://lrclib.net/api/get?" + urllib.parse.urlencode(q_params)
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": f"smart-playlist/{__version__} (+https://github.com/peher/smart-playlist)"},
+            )
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                if resp.status == 200:
+                    payload = json.loads(resp.read().decode("utf-8", "replace"))
+                    synced = (payload.get("syncedLyrics") or "").strip()
+                    plain = (payload.get("plainLyrics") or "").strip()
+                    if synced or plain:
+                        source = "lrclib"
+        except Exception:
+            pass
+
+    try:
+        save_cached_lyrics(conn, tr.path, plain, synced, source)
+    except Exception:
+        pass
+
+    return {
+        "found": bool(plain or synced),
+        "plain": plain,
+        "synced": synced,
+        "source": source,
+    }
+
+
+def _has_cover_fast(mp3_path: str) -> bool:
+    if _find_folder_cover(mp3_path) is not None:
+        return True
+    try:
+        tags = ID3(mp3_path)
+        return bool(tags.getall("APIC"))
+    except Exception:
+        return False
+
+
+def _run_library_audit(conn: sqlite3.Connection, cache: "_RuntimeCache") -> Dict[str, Any]:
+    """Audit the library for duplicates, incomplete albums, missing covers, and tag gaps."""
+    rows = conn.execute(
+        "SELECT path, artist, album, title, genre, year, duration, size, analyzed FROM tracks"
+    ).fetchall()
+
+    # 1. Potential duplicates: identical normalized (artist, title) with close duration (<= 4s)
+    dup_buckets: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    missing_artist = 0
+    missing_album = 0
+    missing_year = 0
+    missing_genre = 0
+    unanalyzed = 0
+    tag_samples: List[Dict[str, Any]] = []
+
+    albums_tracks: Dict[Tuple[str, str], List[sqlite3.Row]] = {}
+
+    for r in rows:
+        art = (r["artist"] or "").strip()
+        alb = (r["album"] or "").strip()
+        tit = (r["title"] or "").strip()
+        gen = (r["genre"] or "").strip()
+        yr = r["year"]
+        issues: List[str] = []
+        if not art:
+            missing_artist += 1
+            issues.append("artiste")
+        if not alb:
+            missing_album += 1
+            issues.append("album")
+        if not yr:
+            missing_year += 1
+            issues.append("année")
+        if not gen:
+            missing_genre += 1
+            issues.append("genre")
+        if not r["analyzed"]:
+            unanalyzed += 1
+        if issues and len(tag_samples) < 120:
+            tag_samples.append(
+                {
+                    "path": r["path"],
+                    "artist": art or "Artiste inconnu",
+                    "album": alb or "Album inconnu",
+                    "title": tit or os.path.basename(r["path"]),
+                    "issues": issues,
+                }
+            )
+
+        na = normalize_search(art)
+        nt = normalize_search(tit)
+        if na and nt:
+            dup_buckets.setdefault((na, nt), []).append(
+                {
+                    "path": r["path"],
+                    "artist": art,
+                    "album": alb or "Album inconnu",
+                    "title": tit,
+                    "duration": round(float(r["duration"] or 0.0), 1),
+                    "size": int(r["size"] or 0),
+                }
+            )
+
+        ak = (art or "Artiste inconnu", alb or "Album inconnu")
+        albums_tracks.setdefault(ak, []).append(r)
+
+    duplicates: List[Dict[str, Any]] = []
+    for _key, items in dup_buckets.items():
+        if len(items) < 2:
+            continue
+        # Confirm at least one pair has similar duration (<= 4s diff) to reduce false positives on live/remix
+        items.sort(key=lambda x: x["duration"])
+        has_close = any(abs(items[i + 1]["duration"] - items[i]["duration"]) <= 4.0 for i in range(len(items) - 1))
+        if has_close:
+            duplicates.append(
+                {
+                    "artist": items[0]["artist"],
+                    "title": items[0]["title"],
+                    "count": len(items),
+                    "items": items,
+                }
+            )
+    duplicates.sort(key=lambda d: (-d["count"], normalize_search(d["artist"]), normalize_search(d["title"])))
+
+    # 2. Incomplete albums (missing track numbers in a sequential sequence 1..N)
+    incomplete_albums: List[Dict[str, Any]] = []
+    for (art, alb), trs in albums_tracks.items():
+        if len(trs) < 3 or alb == "Album inconnu":
+            continue
+        nums = sorted({n for r in trs if (n := _guess_track_number(r["path"])) is not None and 1 <= n <= 60})
+        if len(nums) < 3:
+            continue
+        mx = nums[-1]
+        if mx > 50 or mx > len(nums) + 12:
+            continue
+        expected = set(range(1, mx + 1))
+        missing = sorted(expected - set(nums))
+        if missing:
+            incomplete_albums.append(
+                {
+                    "artist": art,
+                    "album": alb,
+                    "present": len(nums),
+                    "expected_max": mx,
+                    "missing_numbers": missing[:15],
+                    "cover_path": trs[0]["path"],
+                }
+            )
+    incomplete_albums.sort(key=lambda a: (normalize_search(a["artist"]), normalize_search(a["album"])))
+
+    # 3. Albums without cover art
+    albums_base = cache.get_albums_base(conn)
+    missing_covers: List[Dict[str, Any]] = []
+    for rec in albums_base:
+        d = rec["data"]
+        cp = d.get("cover_path") or ""
+        if not cp or not os.path.isfile(cp) or not _has_cover_fast(cp):
+            missing_covers.append(
+                {
+                    "artist": d["artist"],
+                    "album": d["album"],
+                    "song_count": d["song_count"],
+                    "year": d.get("year"),
+                }
+            )
+    missing_covers.sort(key=lambda a: (normalize_search(a["artist"]), normalize_search(a["album"])))
+
+    return {
+        "total_tracks": len(rows),
+        "total_albums": len(albums_base),
+        "duplicates_total": len(duplicates),
+        "duplicates": duplicates[:100],
+        "incomplete_total": len(incomplete_albums),
+        "incomplete_albums": incomplete_albums[:150],
+        "missing_covers_total": len(missing_covers),
+        "missing_covers": missing_covers[:200],
+        "tag_issues": {
+            "missing_artist": missing_artist,
+            "missing_album": missing_album,
+            "missing_year": missing_year,
+            "missing_genre": missing_genre,
+            "unanalyzed": unanalyzed,
+            "samples": tag_samples,
+        },
+    }
+
+
+def _build_playlist_detail(
+    conn: sqlite3.Connection,
+    pl_id: int,
+    user: Optional[User] = None,
+    analyzed_tracks: Optional[List[Track]] = None,
+) -> Optional[Dict[str, Any]]:
+    pl, static_tracks = get_playlist(conn, pl_id)
     if not pl:
         return None
+    tracks = _resolve_playlist_tracks(conn, pl, static_tracks, user=user, analyzed_tracks=analyzed_tracks)
     analyzed = [t for t in tracks if t.analyzed]
     analyzed_v2 = [t for t in analyzed if t.analysis_version >= ANALYSIS_VERSION]
 
@@ -856,23 +1496,32 @@ def _build_playlist_detail(conn: sqlite3.Connection, pl_id: int) -> Optional[Dic
         for k, c in sorted(key_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
     ]
 
+    tot_dur = sum(t.duration for t in tracks)
+    tot_size = sum(t.size for t in tracks)
+    bpms = [t.bpm for t in analyzed if t.bpm > 0]
+    avg_bpm = round(sum(bpms) / len(bpms), 1) if bpms else 0.0
+    avg_energy = round(sum(t.energy for t in analyzed) / len(analyzed), 2) if analyzed else 0.0
+
     return {
         "playlist": {
             "id": pl.id,
             "name": pl.name,
             "kind": pl.kind,
             "order_mode": pl.order_mode,
+            "params": pl.params,
             "source_path": pl.source_path,
             "last_export_path": pl.last_export_path,
-            "track_count": pl.track_count,
-            "analyzed_count": pl.analyzed_count,
-            "total_duration": round(pl.total_duration, 1),
-            "total_size": pl.total_size,
-            "avg_bpm": pl.avg_bpm,
-            "avg_energy": pl.avg_energy,
+            "track_count": len(tracks),
+            "analyzed_count": len(analyzed),
+            "total_duration": round(tot_dur, 1),
+            "total_size": tot_size,
+            "avg_bpm": avg_bpm,
+            "avg_energy": avg_energy,
             "owner_id": pl.owner_id,
             "owner_name": pl.owner_name,
             "is_public": pl.is_public,
+            "is_smart": pl.is_smart,
+            "is_collaborative": pl.is_collaborative,
             "updated_at": pl.updated_at,
         },
         "radar": radar,
@@ -1625,6 +2274,13 @@ def create_server(
                 return True
             return pl.owner_id == user.id
 
+        def _can_add_to_playlist(self, pl: Any, user: Optional[User]) -> bool:
+            if getattr(pl, "is_smart", False):
+                return False
+            if self._can_edit_playlist(pl, user):
+                return True
+            return bool(getattr(pl, "is_public", False) and getattr(pl, "is_collaborative", False))
+
         def _stream_audio_file(
             self,
             file_path: str,
@@ -1786,6 +2442,20 @@ def create_server(
             if path == "/favicon.ico":
                 self._send_bytes(200, "image/svg+xml", FAVICON_SVG, {"Cache-Control": "public, max-age=86400"})
                 return
+            if path == "/manifest.json":
+                self._send_bytes(200, "application/manifest+json; charset=utf-8", PWA_MANIFEST_BYTES, {"Cache-Control": "public, max-age=3600"})
+                return
+            if path == "/sw.js":
+                self._send_bytes(200, "application/javascript; charset=utf-8", PWA_SW_JS, {"Cache-Control": "no-cache"})
+                return
+            if path == "/icon-192.png":
+                ctype, data = _get_pwa_icon(192)
+                self._send_bytes(200, ctype, data, {"Cache-Control": "public, max-age=604800"})
+                return
+            if path == "/icon-512.png":
+                ctype, data = _get_pwa_icon(512)
+                self._send_bytes(200, ctype, data, {"Cache-Control": "public, max-age=604800"})
+                return
 
             if path in ("/", "/index.html"):
                 try:
@@ -1928,6 +2598,42 @@ def create_server(
                     self._send_json(200, scanner.status())
                     return
 
+                if path == "/api/admin/audit":
+                    if not self._require_admin_or_solo(conn):
+                        return
+                    self._send_json(200, _run_library_audit(conn, cache))
+                    return
+
+                if path == "/api/stats/personal":
+                    period = (qs.get("period", ["all"])[0] or "all").strip().lower()
+                    st = get_personal_stats(conn, user_id=user.id if user else None, period=period)
+                    st["top_tracks"] = [
+                        {**_track_to_dict(tr), "plays": cnt}
+                        for tr, cnt in st.get("top_tracks", [])
+                    ]
+                    self._send_json(200, st)
+                    return
+
+                if path == "/api/quick-mix":
+                    kind = (qs.get("kind", [""])[0] or "").strip().lower()
+                    cnt = int(qs.get("count", ["25"])[0] or 25)
+                    res = _query_quick_mix(conn, kind, count=cnt, user=user, analyzed_tracks=cache.get_analyzed_tracks(conn))
+                    self._send_json(400 if "error" in res else 200, res)
+                    return
+
+                if path == "/api/lyrics":
+                    track_path = qs.get("path", [""])[0] or ""
+                    if not track_path:
+                        self._send_json(400, {"error": "Paramètre path requis"})
+                        return
+                    row = conn.execute("SELECT * FROM tracks WHERE path = ?", (track_path,)).fetchone()
+                    if not row:
+                        self._send_json(404, {"error": "Titre introuvable"})
+                        return
+                    refresh = (qs.get("refresh", ["0"])[0] or "0") == "1"
+                    self._send_json(200, _fetch_lyrics(conn, _row_to_track(row), refresh=refresh))
+                    return
+
                 if path == "/api/now-playing":
                     entries_out = []
                     for item in subsonic.catalog.snapshot_now_playing():
@@ -2031,7 +2737,10 @@ def create_server(
                                     "owner_id": p.owner_id,
                                     "owner_name": p.owner_name,
                                     "is_public": p.is_public,
+                                    "is_smart": p.is_smart,
+                                    "is_collaborative": p.is_collaborative,
                                     "can_edit": self._can_edit_playlist(p, user),
+                                    "can_add": self._can_add_to_playlist(p, user),
                                     "updated_at": p.updated_at,
                                 }
                                 for p in pls
@@ -2107,13 +2816,14 @@ def create_server(
                 m_m3u = re.match(r"^/api/playlists/(\d+)/m3u8$", path)
                 if m_m3u:
                     pid = int(m_m3u.group(1))
-                    pl, tracks = get_playlist(conn, pid)
+                    pl, static_tracks = get_playlist(conn, pid)
                     if not pl:
                         self._send_json(404, {"error": "Playlist introuvable"})
                         return
                     if not self._can_view_playlist(pl, user):
                         self._send_json(403, {"error": "Accès refusé à cette playlist privée."})
                         return
+                    tracks = _resolve_playlist_tracks(conn, pl, static_tracks, user=user, analyzed_tracks=cache.get_analyzed_tracks(conn))
                     rel = (qs.get("relative", ["0"])[0] or "0") == "1"
                     sibling_pl = os.path.join(os.path.dirname(os.path.abspath(library_dir.rstrip("/"))), "playlists")
                     pl_base = sibling_pl if os.path.isdir(sibling_pl) else os.path.join(library_dir, "playlists")
@@ -2131,13 +2841,14 @@ def create_server(
                 m_pl_dl = re.match(r"^/api/playlists/(\d+)/download$", path)
                 if m_pl_dl:
                     pid = int(m_pl_dl.group(1))
-                    pl, tracks = get_playlist(conn, pid)
+                    pl, static_tracks = get_playlist(conn, pid)
                     if not pl:
                         self._send_json(404, {"error": "Playlist introuvable"})
                         return
                     if not self._can_view_playlist(pl, user):
                         self._send_json(403, {"error": "Accès refusé à cette playlist privée."})
                         return
+                    tracks = _resolve_playlist_tracks(conn, pl, static_tracks, user=user, analyzed_tracks=cache.get_analyzed_tracks(conn))
                     existing = [t for t in tracks if os.path.isfile(t.path)]
                     if not existing:
                         self._send_json(404, {"error": "Aucun fichier audio disponible dans cette playlist"})
@@ -2179,11 +2890,12 @@ def create_server(
                     if not self._can_view_playlist(pl_obj, user):
                         self._send_json(403, {"error": "Accès refusé à cette playlist privée."})
                         return
-                    detail = _build_playlist_detail(conn, pid)
+                    detail = _build_playlist_detail(conn, pid, user=user, analyzed_tracks=cache.get_analyzed_tracks(conn))
                     if not detail:
                         self._send_json(404, {"error": "Playlist introuvable"})
                         return
                     detail["playlist"]["can_edit"] = self._can_edit_playlist(pl_obj, user)
+                    detail["playlist"]["can_add"] = self._can_add_to_playlist(pl_obj, user)
                     self._send_json(200, detail)
                     return
 
@@ -2381,6 +3093,78 @@ def create_server(
                     self._send_json(code, payload)
                     return
 
+                if path == "/api/radio/next":
+                    seed_path = str(body.get("path") or "")
+                    excl = body.get("exclude_paths") or []
+                    if not isinstance(excl, list):
+                        excl = []
+                    lim = int(body.get("limit") or 3)
+                    res = _query_radio_next(
+                        conn,
+                        seed_path=seed_path,
+                        exclude_paths=[str(p) for p in excl],
+                        limit=lim,
+                        analyzed_tracks=cache.get_analyzed_tracks(conn),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/playlists/smart":
+                    name = str(body.get("name") or "").strip()
+                    rules = body.get("rules") if isinstance(body.get("rules"), dict) else {}
+                    if not name:
+                        self._send_json(400, {"error": "Nom de playlist dynamique requis."})
+                        return
+                    existing_pl, _ = get_playlist(conn, name)
+                    if existing_pl and not self._can_edit_playlist(existing_pl, user):
+                        self._send_json(403, {"error": "Une playlist appartenant à un autre utilisateur porte déjà ce nom."})
+                        return
+                    is_pub_raw = body.get("is_public")
+                    is_pub_val = True if is_pub_raw is None else bool(is_pub_raw)
+                    order_mode = str(rules.get("order") or "flow")
+                    preview_tracks = _evaluate_smart_playlist(conn, rules, user=user, analyzed_tracks=cache.get_analyzed_tracks(conn))
+                    saved = save_playlist(
+                        conn,
+                        name=name,
+                        tracks=[],
+                        kind="smart",
+                        params=rules,
+                        order_mode=order_mode,
+                        owner_id=user.id if user else None,
+                        is_public=is_pub_val,
+                        is_smart=True,
+                        is_collaborative=False,
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "id": saved.id,
+                            "name": saved.name,
+                            "is_smart": True,
+                            "track_count": len(preview_tracks),
+                            "is_public": saved.is_public,
+                        },
+                    )
+                    return
+
+                m_pl_collab = re.match(r"^/api/playlists/(\d+)/collaborative$", path)
+                if m_pl_collab:
+                    pid = int(m_pl_collab.group(1))
+                    pl_obj, _ = get_playlist(conn, pid)
+                    if not pl_obj:
+                        self._send_json(404, {"error": "Playlist introuvable"})
+                        return
+                    if not self._can_edit_playlist(pl_obj, user):
+                        self._send_json(403, {"error": "Seul le propriétaire ou un admin peut modifier cette playlist."})
+                        return
+                    if pl_obj.is_smart:
+                        self._send_json(400, {"error": "Une playlist dynamique ne peut pas être collaborative."})
+                        return
+                    is_collab = bool(body.get("is_collaborative", True))
+                    update_playlist_collaborative(conn, pid, is_collab)
+                    self._send_json(200, {"id": pid, "is_collaborative": is_collab, "is_public": True if is_collab else pl_obj.is_public})
+                    return
+
                 m_pl_add = re.match(r"^/api/playlists/(\d+)/tracks/add$", path)
                 if m_pl_add:
                     pid = int(m_pl_add.group(1))
@@ -2388,8 +3172,11 @@ def create_server(
                     if not pl_obj:
                         self._send_json(404, {"error": "Playlist introuvable"})
                         return
-                    if not self._can_edit_playlist(pl_obj, user):
-                        self._send_json(403, {"error": "Seul le propriétaire ou un admin peut modifier cette playlist."})
+                    if pl_obj.is_smart:
+                        self._send_json(400, {"error": "Impossible d'ajouter manuellement des titres dans une playlist dynamique."})
+                        return
+                    if not self._can_add_to_playlist(pl_obj, user):
+                        self._send_json(403, {"error": "Vous n'avez pas la permission d'ajouter des titres à cette playlist."})
                         return
                     tpaths = body.get("track_paths") or []
                     if isinstance(tpaths, str):

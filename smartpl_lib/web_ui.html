@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <title>smart-playlist — Bibliothèque &amp; Explorateur acoustique</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2358a6ff'/%3E%3Cstop offset='100%25' stop-color='%23a371f7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%230d1117'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='url(%23g)' stroke-width='3.5' opacity='0.35'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='url(%23g)' stroke-width='2' opacity='0.22'/%3E%3Cpath d='M26 42V21l20-4v19' fill='none' stroke='url(%23g)' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='21.5' cy='43' r='5.5' fill='url(%23g)'/%3E%3Ccircle cx='41.5' cy='38' r='5.5' fill='url(%23g)'/%3E%3C/svg%3E">
 <style>
@@ -359,6 +364,56 @@ tr:hover td { background: var(--surface2); }
 .menu-item.danger:hover { background: color-mix(in srgb, var(--red) 12%, var(--surface2)); color: var(--red); }
 .menu-sep { height: 1px; background: var(--border); margin: 5px 4px; }
 .btn.active-tog { background: color-mix(in srgb, var(--accent) 22%, var(--surface2)); border-color: var(--accent); color: var(--accent); }
+.quick-mix-bar {
+  display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+  margin-bottom: 12px; padding: 8px 10px; border-radius: 10px;
+  background: var(--surface2); border: 1px solid var(--border);
+}
+.quick-mix-lbl { font-size: 0.76rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-right: 4px; }
+.mix-chip {
+  background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; transition: border-color 0.12s, background 0.12s;
+}
+.mix-chip:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.player-decks { flex: 1; min-width: 220px; display: flex; align-items: center; }
+.player-decks audio { width: 100%; height: 36px; display: none; }
+.player-decks audio.active-deck { display: block; }
+.pop-wrap { position: relative; }
+.pop-card {
+  position: absolute; bottom: calc(100% + 10px); right: 0; width: 255px; z-index: 260;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 12px; display: none;
+}
+.pop-card.open { display: block; }
+.pop-sec { font-size: 0.75rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; margin: 0 0 6px 0; }
+.pop-pills { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 10px; }
+.lyrics-drawer {
+  position: fixed; top: 58px; right: 0; bottom: 72px; width: min(410px, 95vw); z-index: 140;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: -8px 0 28px rgba(0,0,0,0.4);
+  display: none; flex-direction: column;
+}
+.lyrics-drawer.open { display: flex; }
+.lyrics-head {
+  padding: 12px 14px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.lyrics-body { flex: 1; overflow-y: auto; padding: 16px 18px; line-height: 1.7; font-size: 0.94rem; }
+.lrc-line {
+  padding: 4px 8px; border-radius: 7px; cursor: pointer; color: var(--muted);
+  transition: color 0.18s, background 0.18s, transform 0.18s;
+}
+.lrc-line:hover { color: var(--text); background: var(--surface2); }
+.lrc-line.cur { color: var(--text); font-weight: 700; font-size: 1.03rem; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+.q-drag { cursor: grab; color: var(--muted); user-select: none; padding: 0 4px; }
+tr.q-over td { border-top: 2px solid var(--accent) !important; }
+.badge.smart { border-color: var(--green); color: var(--green); }
+.badge.collab { border-color: var(--accent); color: var(--accent); }
+.persona-banner {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 22%, var(--surface2)), color-mix(in srgb, var(--accent2) 22%, var(--surface2)));
+  border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; margin-bottom: 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
 @media (max-width: 720px) {
   .gsearch-wrap { order: 3; max-width: 100%; flex-basis: 100%; }
   header { padding: 8px 12px; gap: 8px; }
@@ -412,9 +467,11 @@ tr:hover td { background: var(--surface2); }
       <button class="btn sm" id="menuBtn" title="Menu &amp; paramètres">⚙ Menu ▾</button>
       <div class="menu-drop" id="menuDrop">
         <button class="menu-item" id="playsAdminBtn" style="display:none">📊 Journal des écoutes</button>
+        <button class="menu-item" id="auditAdminBtn" style="display:none">🩺 Audit de la bibliothèque</button>
         <button class="menu-item" id="scanAdminBtn" style="display:none">⟳ Scanner la bibliothèque</button>
         <button class="menu-item" id="usersAdminBtn" style="display:none">👥 Gérer les utilisateurs</button>
         <div class="menu-sep" id="menuAdminSep" style="display:none"></div>
+        <button class="menu-item" id="pwaInstallBtn" style="display:none">📲 Installer l'application</button>
         <button class="menu-item" id="refreshBtn">↻ Actualiser les données</button>
         <button class="menu-item" id="themeBtn">☀️ Basculer thème clair/sombre</button>
         <div class="menu-sep" id="menuAuthSep" style="display:none"></div>
@@ -499,6 +556,19 @@ tr:hover td { background: var(--surface2); }
         <button class="btn sm" data-libview="artists">Artistes</button>
         <button class="btn sm" data-libview="starred">Favoris ♥</button>
         <button class="btn sm" data-libview="recent">Écoutés récemment</button>
+        <button class="btn sm" data-libview="stats">Mes stats ✨</button>
+      </div>
+      <div class="quick-mix-bar" id="quickMixBar">
+        <span class="quick-mix-lbl">Mix 1 clic :</span>
+        <button class="mix-chip" onclick="startQuickMix('calme')">🌙 Calme</button>
+        <button class="mix-chip" onclick="startQuickMix('energique')">⚡ Énergique</button>
+        <button class="mix-chip" onclick="startQuickMix('soiree')">🎉 Soirée</button>
+        <button class="mix-chip" onclick="startQuickMix('nocturne')">🌌 Nocturne</button>
+        <button class="mix-chip" onclick="startQuickMix('focus')">🎯 Focus</button>
+        <button class="mix-chip" onclick="startQuickMix('acoustique')">🎸 Acoustique</button>
+        <button class="mix-chip" onclick="startQuickMix('favorites')">♥ Mix favoris</button>
+        <button class="mix-chip" onclick="startQuickMix('forgotten')">🧭 Oubliés</button>
+        <button class="mix-chip" onclick="startQuickMix('recent_added')">🆕 Nouveautés</button>
       </div>
       <div id="libToolbar"></div>
       <div id="libContent"></div>
@@ -590,7 +660,10 @@ tr:hover td { background: var(--surface2); }
   <section id="tab-playlists" class="tab">
     <div class="split">
       <div class="card">
-        <h2>Mes playlists <span id="plTotalBadge" class="pill">0</span></h2>
+        <h2>
+          <span>Mes playlists <span id="plTotalBadge" class="pill">0</span></span>
+          <button class="btn sm primary" id="newSmartPlBtn" title="Créer une playlist dynamique basée sur des règles">+ Dynamique ⚡</button>
+        </h2>
         <div style="display:flex;gap:6px;margin-bottom:10px">
           <input type="text" id="plFilter" placeholder="Filtrer les playlists…" style="flex:1;min-width:0">
           <select id="plSort" title="Ordre de tri des playlists" style="width:auto;max-width:150px">
@@ -719,20 +792,67 @@ tr:hover td { background: var(--surface2); }
     <button class="btn sm primary" id="plPlayPauseBtn" title="Lecture / Pause (Espace)">▶</button>
     <button class="btn sm" id="plNextBtn" title="Morceau suivant (Shift+→)">⏭</button>
     <button class="btn sm" id="plShuffleBtn" title="Lecture aléatoire dans la file">🔀</button>
+    <button class="btn sm" id="plAutoDjBtn" title="Radio infinie (Auto-DJ : enchaîne automatiquement des titres similaires)">∞</button>
   </div>
-  <audio id="audioEl" class="player-audio" controls preload="metadata"></audio>
+  <div class="player-decks">
+    <audio id="audioEl" class="active-deck" controls preload="metadata"></audio>
+    <audio id="audioElB" controls preload="metadata"></audio>
+  </div>
   <div class="player-controls">
     <button class="btn sm" id="plFavBtn" title="Ajouter / retirer des favoris" style="display:none">♡</button>
     <button class="btn sm" id="plAddPlBtn" title="Ajouter ce morceau à une playlist">+PL</button>
     <a class="btn sm" id="plDlBtn" download title="Télécharger ce morceau (MP3)" style="display:none">↓</a>
+    <button class="btn sm" id="plLyricsBtn" title="Afficher les paroles">🎤</button>
     <button class="btn sm" id="plQueueBtn" title="Afficher la file de lecture">File (0)</button>
+    <div class="pop-wrap" id="audioOptsWrap">
+      <button class="btn sm" id="plOptsBtn" title="Fondu enchaîné &amp; minuterie de sommeil">🌙</button>
+      <div class="pop-card" id="audioOptsPop">
+        <div class="pop-sec">Fondu enchaîné (Crossfade)</div>
+        <div class="pop-pills" id="xfadePills">
+          <button class="btn sm" data-xf="0">Off</button>
+          <button class="btn sm" data-xf="2">2 s</button>
+          <button class="btn sm" data-xf="4">4 s</button>
+          <button class="btn sm" data-xf="6">6 s</button>
+        </div>
+        <div class="pop-sec">Minuterie de sommeil</div>
+        <div class="pop-pills" id="sleepPills">
+          <button class="btn sm" data-sleep="0">Off</button>
+          <button class="btn sm" data-sleep="15">15 min</button>
+          <button class="btn sm" data-sleep="30">30 min</button>
+          <button class="btn sm" data-sleep="45">45 min</button>
+          <button class="btn sm" data-sleep="60">60 min</button>
+          <button class="btn sm" data-sleep="track">Fin du titre</button>
+        </div>
+        <div id="sleepStatusTxt" style="font-size:0.78rem;color:var(--muted)"></div>
+      </div>
+    </div>
     <button class="btn sm" id="plSimNowBtn" title="Trouver des morceaux acoustiquement similaires">Similaires</button>
     <button class="btn sm" id="plCloseBtn" title="Fermer le lecteur">✕</button>
   </div>
 </div>
 
+<aside class="lyrics-drawer" id="lyricsDrawer">
+  <div class="lyrics-head">
+    <div style="min-width:0">
+      <div style="font-weight:700;font-size:0.95rem" id="lyricsTitle">Paroles</div>
+      <div style="font-size:0.76rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="lyricsSub">—</div>
+    </div>
+    <div style="display:flex;gap:6px;flex-shrink:0">
+      <button class="btn sm" id="lyricsRefreshBtn" title="Rechercher à nouveau">↻</button>
+      <button class="btn sm" id="lyricsCloseBtn" title="Fermer">✕</button>
+    </div>
+  </div>
+  <div class="lyrics-body" id="lyricsBody"><div style="color:var(--muted)">Lancez un morceau pour afficher ses paroles.</div></div>
+</aside>
+
 <div class="modal-bg" id="queueModalBg">
   <div class="modal" id="queueModal"></div>
+</div>
+<div class="modal-bg" id="smartPlModalBg">
+  <div class="modal" id="smartPlModal" style="max-width:680px"></div>
+</div>
+<div class="modal-bg" id="auditModalBg">
+  <div class="modal" id="auditModal" style="max-width:980px"></div>
 </div>
 <div class="modal-bg" id="addToPlModalBg">
   <div class="modal" id="addToPlModal" style="max-width:440px"></div>
@@ -807,21 +927,52 @@ const STATE = {
   queueIdx: -1,
   shuffle: false,
   shuffleHistory: [],
+  autoDj: localStorage.getItem('smartpl_autodj') === '1',
+  crossfadeSec: Number(localStorage.getItem('smartpl_xfade') || 0) || 0,
+  sleepMode: 'off',
+  sleepEndsAt: 0,
+  lyricsOpen: false,
+  lyricsPath: '',
+  lyricsLines: [],
+  lyricsActiveIdx: -1,
   starredSet: new Set(),
 };
 
-// Audio Player Controller
-const audioEl = $('#audioEl');
+// Audio Player Controller (dual-deck for smooth crossfade + Auto-DJ + Sleep Timer + Lyrics)
+const deckA = $('#audioEl');
+const deckB = $('#audioElB');
+let audioEl = deckA;
+let _xfading = false;
+let _xfRaf = null;
+let _autoDjBusy = false;
+let _sleepInterval = null;
+let _qDragFrom = -1;
+
+function _otherDeck() { return audioEl === deckA ? deckB : deckA; }
+function _cancelCrossfade() {
+  if (_xfRaf) { cancelAnimationFrame(_xfRaf); _xfRaf = null; }
+  _xfading = false;
+  const other = _otherDeck();
+  try { other.pause(); other.removeAttribute('src'); other.load(); other.volume = 1; } catch {}
+}
+function _updatePlayerSub() {
+  const cur = STATE.queue[STATE.queueIdx];
+  if (!cur) return;
+  const keyTxt = cur.key_name ? ` • ${cur.key_name} (${cur.camelot})` : '';
+  const bpmTxt = cur.analyzed && cur.bpm ? ` • ${cur.bpm} BPM` : '';
+  const qPos = STATE.queue.length > 1 ? ` [${STATE.queueIdx + 1}/${STATE.queue.length}]` : '';
+  $('#playerSub').textContent = `${cur.artist || '?'}${cur.album ? ' — ' + cur.album : ''}${bpmTxt}${keyTxt}${qPos}`;
+}
 function updateQueueBadge() {
   $('#plQueueBtn').textContent = `File (${STATE.queue.length})`;
 }
 
-function playQueue(tracks, index = 0) {
+function playQueue(tracks, index = 0, seekSec = 0) {
   if (!tracks || !tracks.length) return;
   STATE.queue = [...tracks];
   STATE.queueIdx = Math.max(0, Math.min(index, STATE.queue.length - 1));
   updateQueueBadge();
-  startCurrentTrack();
+  startCurrentTrack({ seekSec });
 }
 
 function addToQueue(track) {
@@ -833,42 +984,105 @@ function addToQueue(track) {
   }
   STATE.queue.push(track);
   updateQueueBadge();
-  const cur = STATE.queue[STATE.queueIdx];
-  if (cur) {
-    const keyTxt = cur.key_name ? ` • ${cur.key_name} (${cur.camelot})` : '';
-    const bpmTxt = cur.analyzed && cur.bpm ? ` • ${cur.bpm} BPM` : '';
-    $('#playerSub').textContent = `${cur.artist || '?'}${cur.album ? ' — ' + cur.album : ''}${bpmTxt}${keyTxt} [${STATE.queueIdx + 1}/${STATE.queue.length}]`;
-  }
+  _updatePlayerSub();
   toast(`Ajouté à la file (#${STATE.queue.length}) : ${track.artist} — ${track.title}`);
 }
 
+function playNext(track) {
+  if (!track) return;
+  if (STATE.queueIdx < 0 || !STATE.queue.length) {
+    playQueue([track], 0);
+    toast(`Lecture démarrée : ${track.artist} — ${track.title}`);
+    return;
+  }
+  const pos = STATE.queueIdx + 1;
+  STATE.queue.splice(pos, 0, track);
+  updateQueueBadge();
+  _updatePlayerSub();
+  toast(`Lire ensuite : ${track.artist} — ${track.title}`);
+}
+
+function playNextMany(tracks, label = '') {
+  if (!tracks || !tracks.length) return;
+  if (STATE.queueIdx < 0 || !STATE.queue.length) {
+    playQueue(tracks, 0);
+    return;
+  }
+  STATE.queue.splice(STATE.queueIdx + 1, 0, ...tracks);
+  updateQueueBadge();
+  _updatePlayerSub();
+  toast(`${tracks.length} titre(s) ajouté(s) juste après le morceau en cours${label ? ` (${label})` : ''}.`);
+}
+
+function moveInQueue(fromIdx, toIdx) {
+  if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= STATE.queue.length || toIdx >= STATE.queue.length) return;
+  const [item] = STATE.queue.splice(fromIdx, 1);
+  STATE.queue.splice(toIdx, 0, item);
+  if (STATE.queueIdx === fromIdx) STATE.queueIdx = toIdx;
+  else if (fromIdx < STATE.queueIdx && toIdx >= STATE.queueIdx) STATE.queueIdx--;
+  else if (fromIdx > STATE.queueIdx && toIdx <= STATE.queueIdx) STATE.queueIdx++;
+  _updatePlayerSub();
+  renderQueueModal();
+}
+
 function renderQueueModal() {
-  const rows = STATE.queue.map((t, i) => `<tr class="${i === STATE.queueIdx ? 'playing' : ''}">
+  const rows = STATE.queue.map((t, i) => `<tr class="${i === STATE.queueIdx ? 'playing' : ''}" draggable="true" data-qi="${i}">
+    <td><span class="q-drag" title="Glisser pour réordonner">⠿</span></td>
     <td><button class="btn sm play-btn" onclick="STATE.queueIdx=${i};startCurrentTrack();renderQueueModal()" title="Écouter">▶</button></td>
     <td class="num">${i + 1}</td>
     <td><b>${esc(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
-    <td><button class="btn sm danger" onclick="removeFromQueue(${i})" title="Retirer">✕</button></td>
+    <td style="white-space:nowrap">
+      <button class="btn sm" ${i === 0 ? 'disabled' : ''} onclick="moveInQueue(${i}, ${i - 1})" title="Monter">↑</button>
+      <button class="btn sm" ${i === STATE.queue.length - 1 ? 'disabled' : ''} onclick="moveInQueue(${i}, ${i + 1})" title="Descendre">↓</button>
+      <button class="btn sm danger" onclick="removeFromQueue(${i})" title="Retirer">✕</button>
+    </td>
   </tr>`).join('');
   const totDur = STATE.queue.reduce((a, t) => a + (t.duration || 0), 0);
   const totSz = STATE.queue.reduce((a, t) => a + (t.size || 0), 0);
   $('#queueModal').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
       <h2 style="margin:0">File de lecture (${STATE.queue.length} titres — ${fmtDur(totDur)} — ${fmtMB(totSz)})</h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <input type="text" id="qSaveName" placeholder="Nom de playlist…" style="width:180px">
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn sm" id="qShuffleUpcomingBtn" title="Mélanger les prochains titres">🔀 Mélanger la suite</button>
+        <input type="text" id="qSaveName" placeholder="Nom de playlist…" style="width:165px">
         <button class="btn sm primary" id="qSaveBtn">Enregistrer en playlist</button>
         <button class="btn sm danger" id="qClearBtn">Vider</button>
         <button class="btn sm" onclick="$('#queueModalBg').classList.remove('open')">Fermer</button>
       </div>
     </div>
-    ${STATE.queue.length ? `<div class="scroll-x"><table>
-      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th class="num">BPM</th><th class="num">Durée</th><th></th></tr></thead>
-      <tbody>${rows}</tbody>
+    ${STATE.queue.length ? `<div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px">Glissez-déposez les lignes (⠿) ou utilisez ↑/↓ pour réordonner la file.</div>
+    <div class="scroll-x"><table>
+      <thead><tr><th></th><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th class="num">BPM</th><th class="num">Durée</th><th></th></tr></thead>
+      <tbody id="qTbody">${rows}</tbody>
     </table></div>` : '<div style="color:var(--muted);padding:20px;text-align:center">La file de lecture est vide.</div>'}
   `;
+  $$('#qTbody tr').forEach(tr => {
+    tr.addEventListener('dragstart', ev => { _qDragFrom = Number(tr.dataset.qi); ev.dataTransfer.effectAllowed = 'move'; });
+    tr.addEventListener('dragover', ev => { ev.preventDefault(); tr.classList.add('q-over'); });
+    tr.addEventListener('dragleave', () => tr.classList.remove('q-over'));
+    tr.addEventListener('drop', ev => {
+      ev.preventDefault(); tr.classList.remove('q-over');
+      const toIdx = Number(tr.dataset.qi);
+      if (_qDragFrom >= 0 && _qDragFrom !== toIdx) moveInQueue(_qDragFrom, toIdx);
+      _qDragFrom = -1;
+    });
+  });
+  const shBtn = $('#qShuffleUpcomingBtn');
+  if (shBtn) shBtn.addEventListener('click', () => {
+    if (STATE.queue.length - STATE.queueIdx <= 2) return;
+    const head = STATE.queue.slice(0, STATE.queueIdx + 1);
+    const tail = STATE.queue.slice(STATE.queueIdx + 1);
+    for (let i = tail.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [tail[i], tail[j]] = [tail[j], tail[i]];
+    }
+    STATE.queue = head.concat(tail);
+    renderQueueModal();
+    toast('Titres à venir mélangés.');
+  });
   const saveBtn = $('#qSaveBtn');
   if (saveBtn) saveBtn.addEventListener('click', async () => {
     const name = ($('#qSaveName').value || '').trim();
@@ -880,11 +1094,12 @@ function renderQueueModal() {
         body: JSON.stringify({ name, kind: 'custom', order_mode: 'manual', params: {}, track_paths: STATE.queue.map(t => t.path) }),
       });
       toast(`File enregistrée en playlist « ${saved.name} » (${saved.track_count} titres) !`);
-      loadPlaylists(); loadOverview();
+      loadPlaylists();
     } catch (e) { toast(e.message, true); }
   });
   const clearBtn = $('#qClearBtn');
   if (clearBtn) clearBtn.addEventListener('click', () => {
+    _cancelCrossfade();
     STATE.queue = []; STATE.queueIdx = -1;
     audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load();
     $('#playerBar').classList.remove('open');
@@ -896,6 +1111,7 @@ function renderQueueModal() {
 function removeFromQueue(idx) {
   STATE.queue.splice(idx, 1);
   if (!STATE.queue.length) {
+    _cancelCrossfade();
     STATE.queueIdx = -1;
     audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load();
     $('#playerBar').classList.remove('open');
@@ -967,19 +1183,59 @@ function nextTrackIndex() {
   return cands[Math.floor(Math.random() * cands.length)];
 }
 
-function startCurrentTrack() {
-  const t = STATE.queue[STATE.queueIdx];
-  if (!t) return;
+async function ensureAutoDjTracks(forcePlayNext = false) {
+  if (!STATE.autoDj || _autoDjBusy) return false;
+  const anchor = STATE.queue[STATE.queueIdx] || STATE.queue[STATE.queue.length - 1];
+  if (!anchor) return false;
+  _autoDjBusy = true;
+  try {
+    const res = await api('/api/radio/next', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        path: anchor.path,
+        exclude_paths: STATE.queue.slice(-45).map(t => t.path),
+        limit: 2,
+      }),
+    });
+    const added = res.tracks || [];
+    if (!added.length) return false;
+    const firstNewIdx = STATE.queue.length;
+    STATE.queue.push(...added);
+    updateQueueBadge();
+    _updatePlayerSub();
+    if (forcePlayNext) {
+      STATE.queueIdx = firstNewIdx;
+      startCurrentTrack();
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    _autoDjBusy = false;
+  }
+}
+
+function startInfiniteRadioFrom(track) {
+  if (!track) return;
+  if (!STATE.autoDj) {
+    STATE.autoDj = true;
+    localStorage.setItem('smartpl_autodj', '1');
+    $('#plAutoDjBtn').classList.add('active-tog');
+  }
+  playQueue([track], 0);
+  ensureAutoDjTracks(false);
+  toast(`∞ Radio infinie lancée autour de ${track.artist} — ${track.title}`);
+}
+
+function _applyTrackUi(t) {
   if (STATE.shuffleHistory[STATE.shuffleHistory.length - 1] !== STATE.queueIdx) {
     STATE.shuffleHistory.push(STATE.queueIdx);
     if (STATE.shuffleHistory.length > 100) STATE.shuffleHistory.shift();
   }
   $('#playerBar').classList.add('open');
   $('#playerTitle').textContent = t.title || '(Sans titre)';
-  const keyTxt = t.key_name ? ` • ${t.key_name} (${t.camelot})` : '';
-  const bpmTxt = t.analyzed && t.bpm ? ` • ${t.bpm} BPM` : '';
-  const qPos = STATE.queue.length > 1 ? ` [${STATE.queueIdx + 1}/${STATE.queue.length}]` : '';
-  $('#playerSub').textContent = `${t.artist || '?'}${t.album ? ' — ' + t.album : ''}${bpmTxt}${keyTxt}${qPos}`;
+  _updatePlayerSub();
 
   const cov = $('#playerCover');
   cov.innerHTML = '♪';
@@ -992,14 +1248,79 @@ function startCurrentTrack() {
   const plDlBtn = $('#plDlBtn');
   if (plDlBtn) { plDlBtn.href = trackDlUrl(t); plDlBtn.style.display = ''; }
 
-  audioEl.src = `/api/audio?path=${encodeURIComponent(t.path)}`;
   fetch('/api/play', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ path: t.path }),
   }).then(() => loadNowPlaying()).catch(() => {});
-  audioEl.play().catch(() => {});
   highlightPlayingRows();
+  if (STATE.lyricsOpen) loadLyricsForCurrent(false);
+  if (STATE.autoDj && !STATE.shuffle && STATE.queueIdx >= STATE.queue.length - 1) {
+    ensureAutoDjTracks(false);
+  }
+}
+
+function startCurrentTrack(opts = {}) {
+  const t = STATE.queue[STATE.queueIdx];
+  if (!t) return;
+  _cancelCrossfade();
+  _applyTrackUi(t);
+  const targetVol = typeof audioEl.volume === 'number' ? audioEl.volume : 1;
+  audioEl.volume = targetVol > 0.05 ? targetVol : 1;
+  audioEl.src = `/api/audio?path=${encodeURIComponent(t.path)}`;
+  const seekSec = Number(opts.seekSec || 0);
+  if (seekSec > 1) {
+    const onMeta = () => {
+      audioEl.removeEventListener('loadedmetadata', onMeta);
+      if (isFinite(audioEl.duration) && seekSec < audioEl.duration - 4) {
+        audioEl.currentTime = seekSec;
+      }
+    };
+    audioEl.addEventListener('loadedmetadata', onMeta);
+  }
+  audioEl.play().catch(() => {});
+}
+
+function _performCrossfade(nextIdx) {
+  const nextTrack = STATE.queue[nextIdx];
+  if (!nextTrack || _xfading) return;
+  _xfading = true;
+  const oldDeck = audioEl;
+  const newDeck = _otherDeck();
+  const baseVol = oldDeck.volume > 0.05 ? oldDeck.volume : 1;
+  const durMs = Math.max(800, STATE.crossfadeSec * 1000);
+
+  STATE.queueIdx = nextIdx;
+  audioEl = newDeck;
+  oldDeck.classList.remove('active-deck');
+  newDeck.classList.add('active-deck');
+  newDeck.volume = 0.01;
+  newDeck.src = `/api/audio?path=${encodeURIComponent(nextTrack.path)}`;
+  _applyTrackUi(nextTrack);
+  newDeck.play().catch(() => {});
+
+  const t0 = performance.now();
+  const step = now => {
+    const p = Math.min(1, (now - t0) / durMs);
+    try {
+      oldDeck.volume = Math.max(0, baseVol * (1 - p));
+      newDeck.volume = Math.min(1, baseVol * p);
+    } catch {}
+    if (p < 1 && _xfading) {
+      _xfRaf = requestAnimationFrame(step);
+    } else {
+      _xfading = false;
+      _xfRaf = null;
+      try {
+        oldDeck.pause();
+        oldDeck.removeAttribute('src');
+        oldDeck.load();
+        oldDeck.volume = baseVol;
+        newDeck.volume = baseVol;
+      } catch {}
+    }
+  };
+  _xfRaf = requestAnimationFrame(step);
 }
 
 function highlightPlayingRows() {
@@ -1008,34 +1329,63 @@ function highlightPlayingRows() {
   $$('tr[data-path]').forEach(tr => tr.classList.toggle('playing', tr.dataset.path === curPath));
 }
 
-audioEl.addEventListener('play', () => { $('#plPlayPauseBtn').textContent = '⏸'; });
-audioEl.addEventListener('playing', () => { STATE.audioErrStreak = 0; });
-audioEl.addEventListener('pause', () => { $('#plPlayPauseBtn').textContent = '▶'; });
-audioEl.addEventListener('error', () => {
-  if (!audioEl.getAttribute('src')) return;
-  const cur = STATE.queue[STATE.queueIdx];
-  const label = cur ? `${cur.artist || '?'} — ${cur.title || '?'}` : 'ce morceau';
-  toast(`Impossible de lire « ${label} » (fichier vide ou illisible).`, true);
-  STATE.audioErrStreak = (STATE.audioErrStreak || 0) + 1;
-  if (STATE.audioErrStreak < 3) {
+function _bindDeckEvents(deck) {
+  deck.addEventListener('play', () => { if (deck === audioEl) $('#plPlayPauseBtn').textContent = '⏸'; });
+  deck.addEventListener('playing', () => { if (deck === audioEl) STATE.audioErrStreak = 0; });
+  deck.addEventListener('pause', () => { if (deck === audioEl) $('#plPlayPauseBtn').textContent = '▶'; });
+  deck.addEventListener('timeupdate', () => {
+    if (deck !== audioEl) return;
+    if (STATE.lyricsOpen && STATE.lyricsLines.length) syncLyricsHighlight(deck.currentTime);
+    if (
+      STATE.crossfadeSec > 0 &&
+      !_xfading &&
+      STATE.sleepMode !== 'track' &&
+      !deck.paused &&
+      isFinite(deck.duration) &&
+      deck.duration > STATE.crossfadeSec + 6 &&
+      (deck.duration - deck.currentTime) <= STATE.crossfadeSec
+    ) {
+      const nxt = nextTrackIndex();
+      if (nxt >= 0) _performCrossfade(nxt);
+    }
+  });
+  deck.addEventListener('error', () => {
+    if (deck !== audioEl || !deck.getAttribute('src')) return;
+    const cur = STATE.queue[STATE.queueIdx];
+    const label = cur ? `${cur.artist || '?'} — ${cur.title || '?'}` : 'ce morceau';
+    toast(`Impossible de lire « ${label} » (fichier vide ou illisible).`, true);
+    STATE.audioErrStreak = (STATE.audioErrStreak || 0) + 1;
+    if (STATE.audioErrStreak < 3) {
+      const nxt = nextTrackIndex();
+      if (nxt >= 0) {
+        setTimeout(() => {
+          if (STATE.queue[STATE.queueIdx] === cur) {
+            STATE.queueIdx = nxt;
+            startCurrentTrack();
+          }
+        }, 900);
+      }
+    }
+  });
+  deck.addEventListener('ended', async () => {
+    if (deck !== audioEl || _xfading) return;
+    if (STATE.sleepMode === 'track') {
+      setSleepTimer('0');
+      toast('🌙 Minuterie de sommeil : lecture arrêtée à la fin du titre.');
+      return;
+    }
     const nxt = nextTrackIndex();
     if (nxt >= 0) {
-      setTimeout(() => {
-        if (STATE.queue[STATE.queueIdx] === cur) {
-          STATE.queueIdx = nxt;
-          startCurrentTrack();
-        }
-      }, 900);
+      STATE.queueIdx = nxt;
+      startCurrentTrack();
+    } else if (STATE.autoDj) {
+      await ensureAutoDjTracks(true);
     }
-  }
-});
-audioEl.addEventListener('ended', () => {
-  const nxt = nextTrackIndex();
-  if (nxt >= 0) {
-    STATE.queueIdx = nxt;
-    startCurrentTrack();
-  }
-});
+  });
+}
+_bindDeckEvents(deckA);
+_bindDeckEvents(deckB);
+
 $('#plPlayPauseBtn').addEventListener('click', () => {
   if (!audioEl.src) return;
   if (audioEl.paused) audioEl.play().catch(() => {});
@@ -1051,15 +1401,208 @@ $('#plPrevBtn').addEventListener('click', () => {
   }
   if (STATE.queueIdx > 0) { STATE.queueIdx--; startCurrentTrack(); }
 });
-$('#plNextBtn').addEventListener('click', () => {
+$('#plNextBtn').addEventListener('click', async () => {
   const nxt = nextTrackIndex();
   if (nxt >= 0) { STATE.queueIdx = nxt; startCurrentTrack(); }
+  else if (STATE.autoDj) { await ensureAutoDjTracks(true); }
 });
 $('#plShuffleBtn').addEventListener('click', () => {
   STATE.shuffle = !STATE.shuffle;
   $('#plShuffleBtn').classList.toggle('active-tog', STATE.shuffle);
   toast(STATE.shuffle ? 'Lecture aléatoire activée.' : 'Lecture aléatoire désactivée.');
 });
+$('#plAutoDjBtn').classList.toggle('active-tog', STATE.autoDj);
+$('#plAutoDjBtn').addEventListener('click', () => {
+  STATE.autoDj = !STATE.autoDj;
+  localStorage.setItem('smartpl_autodj', STATE.autoDj ? '1' : '0');
+  $('#plAutoDjBtn').classList.toggle('active-tog', STATE.autoDj);
+  toast(STATE.autoDj ? '∞ Radio infinie (Auto-DJ) activée.' : 'Radio infinie désactivée.');
+  if (STATE.autoDj && STATE.queue.length && STATE.queueIdx >= STATE.queue.length - 1) {
+    ensureAutoDjTracks(false);
+  }
+});
+
+// Audio Options Popover (Crossfade + Sleep Timer)
+function renderAudioOptsUI() {
+  $$('#xfadePills button').forEach(b => b.classList.toggle('active-tog', Number(b.dataset.xf) === STATE.crossfadeSec));
+  $$('#sleepPills button').forEach(b => {
+    const val = b.dataset.sleep;
+    const on = (val === '0' && STATE.sleepMode === 'off')
+      || (val === 'track' && STATE.sleepMode === 'track')
+      || (STATE.sleepMode === 'time' && b._sleepMin === Number(val));
+    b.classList.toggle('active-tog', Boolean(on));
+  });
+  const btn = $('#plOptsBtn');
+  const txt = $('#sleepStatusTxt');
+  if (STATE.sleepMode === 'track') {
+    btn.textContent = '🌙 fin';
+    btn.classList.add('active-tog');
+    txt.textContent = 'Arrêt prévu à la fin du morceau en cours.';
+  } else if (STATE.sleepMode === 'time') {
+    const remSec = Math.max(0, Math.round((STATE.sleepEndsAt - Date.now()) / 1000));
+    const remMin = Math.max(1, Math.ceil(remSec / 60));
+    btn.textContent = `🌙 ${remMin}m`;
+    btn.classList.add('active-tog');
+    txt.textContent = `Extinction douce dans ${fmtDur(remSec)}.`;
+  } else {
+    btn.textContent = STATE.crossfadeSec > 0 ? `🌙 ${STATE.crossfadeSec}s` : '🌙';
+    btn.classList.toggle('active-tog', STATE.crossfadeSec > 0);
+    txt.textContent = STATE.crossfadeSec > 0 ? `Fondu enchaîné actif (${STATE.crossfadeSec} s).` : 'Minuterie désactivée.';
+  }
+}
+
+function setSleepTimer(val) {
+  if (_sleepInterval) { clearInterval(_sleepInterval); _sleepInterval = null; }
+  $$('#sleepPills button').forEach(b => { b._sleepMin = 0; });
+  if (val === '0') {
+    STATE.sleepMode = 'off';
+    STATE.sleepEndsAt = 0;
+  } else if (val === 'track') {
+    STATE.sleepMode = 'track';
+    STATE.sleepEndsAt = 0;
+    toast('🌙 Arrêt programmé à la fin du morceau.');
+  } else {
+    const mins = Number(val);
+    STATE.sleepMode = 'time';
+    STATE.sleepEndsAt = Date.now() + mins * 60000;
+    const targetBtn = $(`#sleepPills button[data-sleep="${mins}"]`);
+    if (targetBtn) targetBtn._sleepMin = mins;
+    toast(`🌙 Minuterie réglée sur ${mins} minutes.`);
+    _sleepInterval = setInterval(() => {
+      if (STATE.sleepMode !== 'time') return;
+      const rem = STATE.sleepEndsAt - Date.now();
+      if (rem <= 0) {
+        clearInterval(_sleepInterval); _sleepInterval = null;
+        STATE.sleepMode = 'off'; STATE.sleepEndsAt = 0;
+        // Gentle 3-second fade-out before pausing
+        const startVol = audioEl.volume || 1;
+        let step = 0;
+        const fade = setInterval(() => {
+          step++;
+          audioEl.volume = Math.max(0, startVol * (1 - step / 15));
+          if (step >= 15) {
+            clearInterval(fade);
+            audioEl.pause();
+            audioEl.volume = startVol;
+            toast('🌙 Minuterie de sommeil terminée — bonne nuit !');
+          }
+        }, 200);
+        renderAudioOptsUI();
+      } else {
+        renderAudioOptsUI();
+      }
+    }, 5000);
+  }
+  renderAudioOptsUI();
+}
+
+$('#plOptsBtn').addEventListener('click', ev => {
+  ev.stopPropagation();
+  renderAudioOptsUI();
+  $('#audioOptsPop').classList.toggle('open');
+});
+$$('#xfadePills button').forEach(b => b.addEventListener('click', () => {
+  STATE.crossfadeSec = Number(b.dataset.xf) || 0;
+  localStorage.setItem('smartpl_xfade', String(STATE.crossfadeSec));
+  renderAudioOptsUI();
+  toast(STATE.crossfadeSec ? `Fondu enchaîné réglé sur ${STATE.crossfadeSec} s.` : 'Fondu enchaîné désactivé.');
+}));
+$$('#sleepPills button').forEach(b => b.addEventListener('click', () => setSleepTimer(b.dataset.sleep)));
+renderAudioOptsUI();
+
+// Lyrics Drawer (ID3 USLT/SYLT + LRCLIB + live LRC sync)
+function parseLrc(text) {
+  const out = [];
+  const re = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    let m;
+    const times = [];
+    re.lastIndex = 0;
+    while ((m = re.exec(rawLine)) !== null) {
+      const min = Number(m[1]), sec = Number(m[2]);
+      const frac = m[3] ? Number(m[3].padEnd(3, '0')) / 1000 : 0;
+      times.push(min * 60 + sec + frac);
+    }
+    const clean = rawLine.replace(re, '').trim();
+    if (times.length && clean) {
+      times.forEach(t => out.push({ time: t, text: clean }));
+    }
+  }
+  out.sort((a, b) => a.time - b.time);
+  return out;
+}
+
+function syncLyricsHighlight(curSec) {
+  const lines = STATE.lyricsLines;
+  if (!lines.length) return;
+  let idx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (curSec >= lines[i].time - 0.15) idx = i;
+    else break;
+  }
+  if (idx === STATE.lyricsActiveIdx) return;
+  STATE.lyricsActiveIdx = idx;
+  $$('#lyricsBody .lrc-line').forEach((el, i) => {
+    const on = i === idx;
+    el.classList.toggle('cur', on);
+    if (on) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+}
+
+async function loadLyricsForCurrent(refresh = false) {
+  const cur = STATE.queue[STATE.queueIdx];
+  if (!cur) {
+    $('#lyricsTitle').textContent = 'Paroles';
+    $('#lyricsSub').textContent = 'Aucun morceau en lecture';
+    $('#lyricsBody').innerHTML = '<div style="color:var(--muted)">Lancez un morceau pour afficher ses paroles.</div>';
+    return;
+  }
+  if (!refresh && STATE.lyricsPath === cur.path && $('#lyricsBody').dataset.loaded === '1') return;
+  STATE.lyricsPath = cur.path;
+  STATE.lyricsLines = [];
+  STATE.lyricsActiveIdx = -1;
+  $('#lyricsBody').dataset.loaded = '0';
+  $('#lyricsTitle').textContent = cur.title || 'Paroles';
+  $('#lyricsSub').textContent = `${cur.artist || '?'}${cur.album ? ' — ' + cur.album : ''}`;
+  $('#lyricsBody').innerHTML = '<div style="color:var(--muted)">Recherche des paroles…</div>';
+  try {
+    const data = await api(`/api/lyrics?path=${encodeURIComponent(cur.path)}${refresh ? '&refresh=1' : ''}`);
+    if (STATE.lyricsPath !== cur.path) return;
+    $('#lyricsBody').dataset.loaded = '1';
+    if (!data.found) {
+      $('#lyricsBody').innerHTML = '<div style="color:var(--muted);padding:18px 0">Aucune parole trouvée dans les tags MP3 ni sur LRCLIB pour ce titre.</div>';
+      return;
+    }
+    const srcBadge = `<div style="font-size:0.74rem;color:var(--muted);margin-bottom:10px">Source : <b>${data.source === 'tags' ? 'Tags MP3 intégrés' : 'LRCLIB'}</b>${data.synced ? ' • synchronisées (cliquez une ligne pour sauter)' : ''}</div>`;
+    if (data.synced) {
+      const parsed = parseLrc(data.synced);
+      if (parsed.length) {
+        STATE.lyricsLines = parsed;
+        $('#lyricsBody').innerHTML = srcBadge + parsed.map((l, i) =>
+          `<div class="lrc-line" data-t="${l.time}" onclick="audioEl.currentTime=${l.time.toFixed(2)}">${esc(l.text)}</div>`
+        ).join('');
+        syncLyricsHighlight(audioEl.currentTime || 0);
+        return;
+      }
+    }
+    $('#lyricsBody').innerHTML = srcBadge + `<div style="white-space:pre-wrap">${esc(data.plain)}</div>`;
+  } catch (e) {
+    $('#lyricsBody').innerHTML = `<div style="color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+
+$('#plLyricsBtn').addEventListener('click', () => {
+  STATE.lyricsOpen = !STATE.lyricsOpen;
+  $('#lyricsDrawer').classList.toggle('open', STATE.lyricsOpen);
+  $('#plLyricsBtn').classList.toggle('active-tog', STATE.lyricsOpen);
+  if (STATE.lyricsOpen) loadLyricsForCurrent(false);
+});
+$('#lyricsCloseBtn').addEventListener('click', () => {
+  STATE.lyricsOpen = false;
+  $('#lyricsDrawer').classList.remove('open');
+  $('#plLyricsBtn').classList.remove('active-tog');
+});
+$('#lyricsRefreshBtn').addEventListener('click', () => loadLyricsForCurrent(true));
 $('#plFavBtn').addEventListener('click', async () => {
   const cur = STATE.queue[STATE.queueIdx];
   if (!cur || !STATE.user) return;
@@ -1087,6 +1630,7 @@ $('#plSimNowBtn').addEventListener('click', () => {
   if (cur) openSimilarModal(cur.path);
 });
 $('#plCloseBtn').addEventListener('click', () => {
+  _cancelCrossfade();
   audioEl.pause();
   audioEl.removeAttribute('src');
   audioEl.load();
@@ -1107,6 +1651,7 @@ $('#menuBtn').addEventListener('click', ev => {
 document.addEventListener('click', ev => {
   if (!$('#menuWrap').contains(ev.target)) closeHeaderMenu();
   if (!$('#globalSearchWrap').contains(ev.target)) $('#globalSearchDrop').classList.remove('open');
+  if ($('#audioOptsWrap') && !$('#audioOptsWrap').contains(ev.target)) $('#audioOptsPop').classList.remove('open');
 });
 
 $$('nav button').forEach(btn => btn.addEventListener('click', () => {
@@ -1147,6 +1692,7 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') {
     closeHeaderMenu();
     $('#globalSearchDrop').classList.remove('open');
+    $('#audioOptsPop').classList.remove('open');
     $$('.modal-bg.open').forEach(m => m.classList.remove('open'));
     return;
   }
@@ -1417,8 +1963,9 @@ async function openSimilarModal(path) {
     $('#simModal').innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
         <h2 style="margin:0">Titres similaires à « ${esc(s.artist)} — ${esc(s.title)} »</h2>
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn sm primary" onclick="playQueue(STATE.simTracks, 0)">▶ Écouter</button>
+          <button class="btn sm" onclick="startInfiniteRadioFrom(STATE.simTracks[0]);$('#simModalBg').classList.remove('open')" title="Lancer la Radio infinie (Auto-DJ) à partir de ce titre">∞ Radio infinie</button>
           <button class="btn sm" onclick="$('#simModalBg').classList.remove('open')">Fermer</button>
         </div>
       </div>
@@ -1567,6 +2114,7 @@ async function loadTracks() {
     return `<tr data-path="${esc(t.path)}">
       <td><span class="row-actions">
         <button class="btn sm play-btn" onclick="playQueue(STATE.exTracks, ${i})" title="Écouter">▶</button>
+        <button class="btn sm play-btn" onclick="playNext(STATE.exTracks[${i}])" title="Lire ensuite">⤵</button>
         <button class="btn sm play-btn" onclick="addToQueue(STATE.exTracks[${i}])" title="Ajouter à la file de lecture">+</button>
         <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.exTracks[${i}]], STATE.exTracks[${i}].artist + ' — ' + STATE.exTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
         ${trackDlBtn(t)}
@@ -1628,11 +2176,16 @@ function renderPlaylistList() {
   else list.sort((a, b) => ((b.updated_at || 0) - (a.updated_at || 0)) || cmpAlpha(a, b));
   $('#plList').innerHTML = list.map(p => {
     const privBadge = p.is_public === false ? '<span title="Playlist privée">🔒 </span>' : '';
+    const smartBadge = p.is_smart ? '<span class="badge smart" title="Playlist dynamique (règles)">⚡ Dynamique</span>' : `<span class="badge">${esc(p.kind)}</span>`;
+    const collabTag = p.is_collaborative ? ' <span title="Playlist collaborative">🤝</span>' : '';
     const ownerTxt = (STATE.authRequired && p.owner_name) ? ` • ${esc(p.owner_name)}` : '';
+    const metaTxt = p.is_smart
+      ? `Mise à jour automatique${ownerTxt}`
+      : `${p.track_count} titres • ${fmtDur(p.total_duration)} • ${fmtMB(p.total_size)}${p.analyzed_count > 0 ? ` • ${Math.round(p.avg_bpm)} BPM • énerg ${p.avg_energy.toFixed(2)}` : ''}${ownerTxt}`;
     return `
     <div class="pl-item ${p.id === STATE.selectedPlaylistId ? 'active' : ''}" data-id="${p.id}">
-      <div class="pl-title"><span>${privBadge}${esc(p.name)}</span><span class="badge">${esc(p.kind)}</span></div>
-      <div class="pl-meta">${p.track_count} titres • ${fmtDur(p.total_duration)} • ${fmtMB(p.total_size)}${p.analyzed_count > 0 ? ` • ${Math.round(p.avg_bpm)} BPM • énerg ${p.avg_energy.toFixed(2)}` : ''}${ownerTxt}</div>
+      <div class="pl-title"><span>${privBadge}${esc(p.name)}${collabTag}</span>${smartBadge}</div>
+      <div class="pl-meta">${metaTxt}</div>
     </div>`;
   }).join('') || '<div style="color:var(--muted)">Aucune playlist</div>';
   $$('#plList .pl-item').forEach(el => el.addEventListener('click', () => selectPlaylist(Number(el.dataset.id))));
@@ -1642,6 +2195,7 @@ $('#plSort').addEventListener('change', renderPlaylistList);
 
 async function selectPlaylist(id) {
   STATE.selectedPlaylistId = id;
+  if (location.hash !== `#playlist/${id}`) history.replaceState(null, '', `#playlist/${id}`);
   renderPlaylistList();
   $('#plDetail').innerHTML = '<div style="color:var(--muted);padding:24px">Chargement de la playlist…</div>';
   const d = await api(`/api/playlists/${id}`);
@@ -1657,12 +2211,16 @@ async function selectPlaylist(id) {
   const visBadge = p.is_public === false
     ? '<span class="badge min" title="Visible uniquement par vous et les admins">🔒 Privée</span>'
     : '<span class="badge maj" title="Visible par tous les utilisateurs">🌐 Publique</span>';
+  const smartBadge = p.is_smart ? '<span class="badge smart" title="Évaluée dynamiquement à chaque ouverture">⚡ Dynamique</span>' : `<span class="badge">${esc(p.kind)}</span>`;
+  const collabBadge = p.is_collaborative ? '<span class="badge collab" title="Tous les utilisateurs peuvent ajouter des titres">🤝 Collaborative</span>' : '';
   const ownerNote = p.owner_name ? ` • par <b>${esc(p.owner_name)}</b>` : '';
   const canEdit = p.can_edit !== false;
+  const showRemove = canEdit && !p.is_smart;
 
   const rows = d.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.plDetailTracks, ${i})" title="Écouter à partir de cette piste">▶</button>
+      <button class="btn sm play-btn" onclick="playNext(STATE.plDetailTracks[${i}])" title="Lire ensuite">⤵</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.plDetailTracks[${i}])" title="Ajouter à la file de lecture">+</button>
       ${trackDlBtn(t)}
     </span></td>
@@ -1674,13 +2232,13 @@ async function selectPlaylist(id) {
     <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
     <td class="num">${t.analyzed ? t.energy.toFixed(2) : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
-    ${canEdit ? `<td><button class="btn sm danger" onclick="removeTrackFromPlaylistUI(${p.id}, ${i+1})" title="Retirer cette piste de la playlist">✕</button></td>` : ''}
+    ${showRemove ? `<td><button class="btn sm danger" onclick="removeTrackFromPlaylistUI(${p.id}, ${i+1})" title="Retirer cette piste de la playlist">✕</button></td>` : ''}
   </tr>`).join('');
 
   $('#plDetail').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
       <div>
-        <h2 style="margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${esc(p.name)} <span class="badge">${esc(p.kind)}</span> ${STATE.authRequired ? visBadge : ''}</h2>
+        <h2 style="margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${esc(p.name)} ${smartBadge} ${STATE.authRequired ? visBadge : ''} ${collabBadge}</h2>
         <div style="font-size:0.84rem;color:var(--muted);margin-top:4px">
           ${p.track_count} titres (${p.analyzed_count} analysés) • ${fmtDur(p.total_duration)} • <b>${fmtMB(p.total_size)}</b>
           ${p.analyzed_count > 0 ? ` • moy. <b>${Math.round(p.avg_bpm)} BPM</b> • énerg <b>${p.avg_energy.toFixed(2)}</b>` : ''}${STATE.authRequired ? ownerNote : ''}
@@ -1688,12 +2246,16 @@ async function selectPlaylist(id) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn sm primary" onclick="playQueue(STATE.plDetailTracks, 0)">▶ Lire la playlist</button>
+        ${p.is_smart ? `<button class="btn sm" onclick="selectPlaylist(${p.id})" title="Recalculer la sélection dynamique">↻ Rafraîchir</button>` : ''}
+        ${(p.is_smart && canEdit) ? `<button class="btn sm" id="plEditRulesBtn">✎ Règles</button>` : ''}
         <a class="btn sm" href="/api/playlists/${p.id}/download" download title="Télécharger tous les MP3 de la playlist (+ M3U8) en archive ZIP">↓ Télécharger (ZIP)</a>
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=1" download>↓ M3U8 (relatif)</a>
         <a class="btn sm" href="/api/playlists/${p.id}/m3u8?relative=0" download>↓ M3U8 (absolu)</a>
-        <button class="btn sm" id="plRadioBtn">Créer similaire</button>
+        <button class="btn sm" onclick="copyShareLink('#playlist/${p.id}', decodeURIComponent('${encArg(p.name)}'))" title="Copier un lien direct vers cette playlist">🔗 Lien</button>
+        ${!p.is_smart ? '<button class="btn sm" id="plRadioBtn">Créer similaire</button>' : ''}
         ${canEdit ? '<button class="btn sm" id="plRenBtn">Renommer</button>' : ''}
         ${(STATE.authRequired && canEdit) ? `<button class="btn sm" id="plVisBtn">${p.is_public === false ? '🌐 Rendre publique' : '🔒 Rendre privée'}</button>` : ''}
+        ${(STATE.authRequired && canEdit && !p.is_smart) ? `<button class="btn sm" id="plCollabBtn">${p.is_collaborative ? '🤝 Désactiver collaboratif' : '🤝 Rendre collaborative'}</button>` : ''}
         ${canEdit ? '<button class="btn sm danger" id="plDelBtn">Supprimer</button>' : ''}
       </div>
     </div>
@@ -1711,20 +2273,37 @@ async function selectPlaylist(id) {
       ${d.top_genres.map(g => `<span class="pill">${esc(g.genre)} : ${g.count}</span>`).join('')}
     </div>
     <div class="scroll-x"><table>
-      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th>${canEdit ? '<th></th>' : ''}</tr></thead>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th>${showRemove ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   `;
   renderRadar($('#plRadarBox'), d.radar, globalRadar);
   highlightPlayingRows();
 
-  $('#plRadioBtn').addEventListener('click', () => {
+  const editRulesBtn = $('#plEditRulesBtn');
+  if (editRulesBtn) editRulesBtn.addEventListener('click', () => openSmartPlaylistModal(p));
+
+  const radioBtn = $('#plRadioBtn');
+  if (radioBtn) radioBtn.addEventListener('click', () => {
     $('#gMode').value = 'similar';
     updateGenFields();
     $('#gSeedType').value = 'playlist';
     updateGenFields();
     $('#gSeedPlaylist').value = String(p.id);
     $$('nav button').find(b => b.dataset.tab === 'generator').click();
+  });
+  const collabBtn = $('#plCollabBtn');
+  if (collabBtn) collabBtn.addEventListener('click', async () => {
+    const nextCollab = !p.is_collaborative;
+    try {
+      await api(`/api/playlists/${p.id}/collaborative`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ is_collaborative: nextCollab }),
+      });
+      toast(nextCollab ? 'Playlist passée en mode collaboratif (publique) 🤝.' : 'Mode collaboratif désactivé.');
+      await loadPlaylists();
+      selectPlaylist(p.id);
+    } catch (e) { toast(e.message, true); }
   });
   const renBtn = $('#plRenBtn');
   if (renBtn) renBtn.addEventListener('click', async () => {
@@ -1897,6 +2476,7 @@ function renderAuthHeader() {
 
   $('#scanAdminBtn').style.display = isAdminOrSolo ? '' : 'none';
   $('#playsAdminBtn').style.display = isAdminOrSolo ? '' : 'none';
+  $('#auditAdminBtn').style.display = isAdminOrSolo ? '' : 'none';
   $('#usersAdminBtn').style.display = isAdmin ? '' : 'none';
   $('#menuAdminSep').style.display = (isAdminOrSolo || isAdmin) ? '' : 'none';
 
@@ -2280,7 +2860,9 @@ async function loadAppData() {
     }
     await Promise.all(jobs);
     updateGenFields();
-    openLibraryView(STATE.libView || 'albums');
+    if (!applyHashRoute()) {
+      openLibraryView(STATE.libView || 'albums');
+    }
   } catch (e) {
     toast(e.message, true);
   }
@@ -2323,16 +2905,19 @@ function openLibraryView(view) {
   STATE.libLoaded = true;
   $$('#libSubnav button').forEach(b => b.classList.toggle('active', b.dataset.libview === view));
   $('#libDetail').style.display = 'none';
+  $('#quickMixBar').style.display = '';
   $('#libToolbar').style.display = '';
   $('#libContent').style.display = '';
   if (view === 'albums') loadLibraryAlbums(1);
   else if (view === 'artists') loadLibraryArtists(1);
   else if (view === 'starred') loadLibraryStarred();
   else if (view === 'recent') loadLibraryRecent();
+  else if (view === 'stats') loadLibraryStats(STATE.statsPeriod || 'all');
 }
 
 function closeLibraryDetail() {
   $('#libDetail').style.display = 'none';
+  $('#quickMixBar').style.display = '';
   $('#libToolbar').style.display = '';
   $('#libContent').style.display = '';
   if (STATE.libView === 'albums' || STATE.libView === 'artists') $('#libPager').style.display = '';
@@ -2466,6 +3051,9 @@ async function loadLibraryArtists(page = 1) {
 async function openAlbumDetail(artist, album) {
   const det = await api(`/api/album?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`);
   STATE.libDetailTracks = det.tracks || [];
+  const albHash = `#album/${encodeURIComponent(det.artist)}/${encodeURIComponent(det.album)}`;
+  if (location.hash !== albHash) history.replaceState(null, '', albHash);
+  $('#quickMixBar').style.display = 'none';
   $('#libToolbar').style.display = 'none';
   $('#libContent').style.display = 'none';
   $('#libPager').style.display = 'none';
@@ -2477,6 +3065,7 @@ async function openAlbumDetail(artist, album) {
   const rows = det.tracks.map((t, i) => `<tr data-path="${esc(t.path)}">
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})" title="Écouter">▶</button>
+      <button class="btn sm play-btn" onclick="playNext(STATE.libDetailTracks[${i}])" title="Lire ensuite">⤵</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])" title="Ajouter à la file">+</button>
       <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.libDetailTracks[${i}]], STATE.libDetailTracks[${i}].artist + ' — ' + STATE.libDetailTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
       ${trackDlBtn(t)}
@@ -2506,9 +3095,11 @@ async function openAlbumDetail(artist, album) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary sm" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Lire l'album</button>
+          <button class="btn sm" onclick="playNextMany(STATE.libDetailTracks, decodeURIComponent('${encArg(det.album)}'))" title="Insérer cet album juste après le titre en cours">⤵ Lire ensuite</button>
           <a class="btn sm" href="${albumDlUrl(det.artist, det.album)}" download title="Télécharger tous les MP3 de l'album (+ pochette) en archive ZIP">↓ Télécharger l'album (ZIP)</a>
           <button class="btn sm" onclick="STATE.libDetailTracks.forEach(t => addToQueue(t))">+ Ajouter à la file</button>
           <button class="btn sm" onclick="openAddToPlaylistModal(STATE.libDetailTracks, decodeURIComponent('${encArg(det.artist + ' — ' + det.album)}'))">+ Ajouter à une playlist</button>
+          <button class="btn sm" onclick="copyShareLink('${albHash}', decodeURIComponent('${encArg(det.artist + ' — ' + det.album)}'))" title="Copier un lien direct vers cet album">🔗 Lien</button>
           ${STATE.user ? `<button class="btn sm" id="albStarBtn" onclick="toggleStar('album', decodeURIComponent('${alKeyEnc}'), this, true)">${det.starred ? '♥ Dans mes favoris' : '♡ Ajouter aux favoris'}</button>` : ''}
         </div>
       </div>
@@ -2522,6 +3113,9 @@ async function openAlbumDetail(artist, album) {
 
 async function openArtistDetail(artist) {
   const det = await api(`/api/artist?artist=${encodeURIComponent(artist)}`);
+  const artHash = `#artist/${encodeURIComponent(det.artist)}`;
+  if (location.hash !== artHash) history.replaceState(null, '', artHash);
+  $('#quickMixBar').style.display = 'none';
   $('#libToolbar').style.display = 'none';
   $('#libContent').style.display = 'none';
   $('#libPager').style.display = 'none';
@@ -2538,6 +3132,7 @@ async function openArtistDetail(artist) {
         <div style="font-size:0.86rem;color:var(--muted);margin-bottom:12px">${det.album_count} album${det.album_count > 1 ? 's' : ''} • ${det.track_count} titres</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary sm" onclick="launchArtistRadio(decodeURIComponent('${artEnc}'))">Radio acoustique autour de cet artiste</button>
+          <button class="btn sm" onclick="copyShareLink('${artHash}', decodeURIComponent('${artEnc}'))" title="Copier un lien direct vers cet artiste">🔗 Lien</button>
           ${STATE.user ? `<button class="btn sm" onclick="toggleStar('artist', decodeURIComponent('${artEnc}'), this, true)">${det.starred ? '♥ Artiste favori' : '♡ Ajouter aux favoris'}</button>` : ''}
         </div>
       </div>
@@ -2679,7 +3274,10 @@ async function loadNowPlaying() {
           <div class="np-track" title="${esc(t.title)}">${esc(t.title)}</div>
           <div class="np-sub" title="${esc(t.artist)} — ${esc(t.album)}">${esc(t.artist)}${t.album ? ' — ' + esc(t.album) : ''}</div>
         </div>
-        <button class="btn sm play-btn" onclick="playQueue([STATE.nowPlaying[${i}].track], 0)" title="Écouter ce morceau">▶</button>
+        <span class="row-actions">
+          <button class="btn sm play-btn" onclick="joinNowPlaying(${i})" title="Rejoindre l'écoute de ${esc(who)}">🎧</button>
+          <button class="btn sm play-btn" onclick="startInfiniteRadioFrom(STATE.nowPlaying[${i}].track)" title="Lancer une radio infinie depuis ce morceau">∞</button>
+        </span>
       </div>`;
     }).join('');
   } catch {}
@@ -2711,13 +3309,13 @@ STATE.addPlPendingPaths = [];
 function openAddToPlaylistModal(tracks, label = '') {
   if (!tracks || !tracks.length) return;
   STATE.addPlPendingPaths = tracks.map(t => t.path);
-  const editable = (STATE.playlists || []).filter(p => p.can_edit !== false);
+  const editable = (STATE.playlists || []).filter(p => !p.is_smart && (p.can_add !== false || p.can_edit !== false));
   const cmpAlpha = (a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' });
   editable.sort(cmpAlpha);
 
   const listHtml = editable.map(p => `
     <button class="menu-item" style="justify-content:space-between;border:1px solid var(--border);margin-bottom:5px" onclick="confirmAddToPlaylist(${p.id}, '${encArg(p.name)}')">
-      <span>${p.is_public === false ? '🔒 ' : ''}${esc(p.name)}</span>
+      <span>${p.is_public === false ? '🔒 ' : ''}${p.is_collaborative ? '🤝 ' : ''}${esc(p.name)}</span>
       <span style="font-size:0.78rem;color:var(--muted)">${p.track_count} titres</span>
     </button>
   `).join('') || '<div style="color:var(--muted);font-size:0.85rem;margin-bottom:10px">Aucune playlist modifiable. Créez-en une ci-dessous :</div>';
@@ -2836,6 +3434,7 @@ async function runGlobalSearch(q) {
         <div class="gsearch-row" onclick="playQueue(STATE.gsTracks, ${i});$('#globalSearchDrop').classList.remove('open')">
           <div class="gsearch-thumb"><img src="/api/cover?path=${encodeURIComponent(t.path)}&size=96" alt="" onerror="this.remove()"></div>
           <div class="gsearch-meta"><div class="gsearch-t">${esc(t.title)}</div><div class="gsearch-s">${esc(t.artist)}${t.album ? ' — ' + esc(t.album) : ''}</div></div>
+          <button class="btn sm play-btn" onclick="event.stopPropagation();playNext(STATE.gsTracks[${i}])" title="Lire ensuite">⤵</button>
           <button class="btn sm play-btn" onclick="event.stopPropagation();addToQueue(STATE.gsTracks[${i}])" title="Ajouter à la file">+</button>
           <button class="btn sm play-btn" onclick="event.stopPropagation();openAddToPlaylistModal([STATE.gsTracks[${i}]], STATE.gsTracks[${i}].artist + ' — ' + STATE.gsTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
           ${trackDlBtn(t)}
@@ -2856,6 +3455,417 @@ function jumpToAlbum(artEnc, albEnc) {
   $$('nav button').find(b => b.dataset.tab === 'library').click();
   openAlbumDetail(decodeURIComponent(artEnc), decodeURIComponent(albEnc));
 }
+
+// --- 1-Click Quick Mixes ---
+async function startQuickMix(kind) {
+  try {
+    const data = await api(`/api/quick-mix?kind=${encodeURIComponent(kind)}&count=25`);
+    const trs = data.tracks || [];
+    if (!trs.length) {
+      toast(`Aucun titre disponible pour « ${data.label || kind} ».`, true);
+      return;
+    }
+    playQueue(trs, 0);
+    toast(`▶ ${data.label} (${trs.length} titres)`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+// --- Join Now Playing ("Écouter ce que X écoute") ---
+function joinNowPlaying(idx) {
+  const e = STATE.nowPlaying[idx];
+  if (!e || !e.track) return;
+  const who = e.display_name || e.username || 'cet utilisateur';
+  const seek = (e.seconds_ago && e.track.duration && e.seconds_ago > 3 && e.seconds_ago < e.track.duration - 10)
+    ? Math.floor(e.seconds_ago)
+    : 0;
+  playQueue([e.track], 0, seek);
+  toast(`🎧 À l'écoute avec ${who} : ${e.track.artist} — ${e.track.title}`);
+}
+
+// --- Deep Linking & Direct Share ---
+function copyShareLink(hashStr, label = '') {
+  const cleanHash = hashStr.startsWith('#') ? hashStr : `#${hashStr}`;
+  const url = `${window.location.origin}/${cleanHash}`;
+  const done = () => toast(`🔗 Lien copié${label ? ` (${label})` : ''} !`);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done).catch(() => {
+      window.prompt('Copiez ce lien :', url);
+    });
+  } else {
+    window.prompt('Copiez ce lien :', url);
+  }
+}
+
+function applyHashRoute() {
+  const h = (window.location.hash || '').replace(/^#/, '');
+  if (!h) return false;
+  const parts = h.split('/');
+  if (parts[0] === 'album' && parts.length >= 3) {
+    const artist = decodeURIComponent(parts[1]);
+    const album = decodeURIComponent(parts.slice(2).join('/'));
+    $$('nav button').find(b => b.dataset.tab === 'library').click();
+    openAlbumDetail(artist, album).catch(() => openLibraryView('albums'));
+    return true;
+  }
+  if (parts[0] === 'artist' && parts.length >= 2) {
+    const artist = decodeURIComponent(parts.slice(1).join('/'));
+    $$('nav button').find(b => b.dataset.tab === 'library').click();
+    openArtistDetail(artist).catch(() => openLibraryView('artists'));
+    return true;
+  }
+  if (parts[0] === 'playlist' && parts[1] && /^\d+$/.test(parts[1])) {
+    $$('nav button').find(b => b.dataset.tab === 'playlists').click();
+    selectPlaylist(Number(parts[1])).catch(() => {});
+    return true;
+  }
+  if (parts[0] === 'stats') {
+    $$('nav button').find(b => b.dataset.tab === 'library').click();
+    openLibraryView('stats');
+    return true;
+  }
+  return false;
+}
+window.addEventListener('hashchange', () => {
+  if (!STATE.authRequired || STATE.user) applyHashRoute();
+});
+
+// --- Personal Stats ("Mon Wrapped") ---
+STATE.statsPeriod = 'all';
+STATE.statsTopTracks = [];
+
+async function loadLibraryStats(period = 'all') {
+  STATE.statsPeriod = period;
+  $('#libPager').style.display = 'none';
+  $('#libToolbar').innerHTML = `
+    <div class="subnav" style="margin-bottom:10px">
+      ${[
+        ['week', '7 derniers jours'],
+        ['month', '30 derniers jours'],
+        ['year', 'Cette année'],
+        ['all', 'Depuis toujours'],
+      ].map(([k, lbl]) => `<button class="btn sm ${period === k ? 'active' : ''}" onclick="loadLibraryStats('${k}')">${lbl}</button>`).join('')}
+      <button class="btn sm" onclick="copyShareLink('#stats', 'Mes stats')" title="Copier le lien vers Mes stats">🔗 Lien</button>
+    </div>`;
+  $('#libContent').innerHTML = '<div style="color:var(--muted);padding:24px">Calcul de votre rétrospective d\'écoute…</div>';
+  try {
+    const data = await api(`/api/stats/personal?period=${encodeURIComponent(period)}`);
+    STATE.statsTopTracks = data.top_tracks || [];
+    if (!data.total_plays) {
+      $('#libContent').innerHTML = '<div style="color:var(--muted);padding:30px;text-align:center">Aucune écoute enregistrée sur cette période. Lancez quelques morceaux pour voir votre profil musical !</div>';
+      return;
+    }
+    const pr = data.profile || {};
+    const who = STATE.user ? (STATE.user.display_name || STATE.user.username) : 'Bibliothèque locale';
+    const maxG = Math.max(1, ...(data.top_genres || []).map(g => g.count));
+    const topArtHtml = (data.top_artists || []).map((a, i) => `
+      <div class="artist-card" onclick="openArtistDetail(decodeURIComponent('${encArg(a.artist)}'))">
+        <div class="artist-thumb"><img src="/api/cover?path=${encodeURIComponent(a.cover_path)}&size=120" loading="lazy" alt="" onerror="this.remove()"></div>
+        <div style="min-width:0;flex:1">
+          <div class="album-title">#${i + 1} ${esc(a.artist)}</div>
+          <div style="font-size:0.78rem;color:var(--muted)">${a.plays} écoute${a.plays > 1 ? 's' : ''} • ${fmtDur(a.duration)}</div>
+        </div>
+      </div>`).join('');
+    const topAlbHtml = (data.top_albums || []).map(a => `
+      <div class="album-card" onclick="openAlbumDetail(decodeURIComponent('${encArg(a.artist)}'), decodeURIComponent('${encArg(a.album)}'))">
+        <div class="album-cover"><img src="/api/cover?path=${encodeURIComponent(a.cover_path)}&size=240" loading="lazy" alt="" onerror="this.remove()"></div>
+        <div class="album-info">
+          <div class="album-title" title="${esc(a.album)}">${esc(a.album)}</div>
+          <div class="album-artist" title="${esc(a.artist)}">${esc(a.artist)}</div>
+          <div class="album-meta"><span>${a.year || ''}</span><span><b>${a.plays}</b> écoutes</span></div>
+        </div>
+      </div>`).join('');
+    const topTrackRows = STATE.statsTopTracks.map((t, i) => `<tr data-path="${esc(t.path)}">
+      <td><span class="row-actions">
+        <button class="btn sm play-btn" onclick="playQueue(STATE.statsTopTracks, ${i})" title="Écouter">▶</button>
+        <button class="btn sm play-btn" onclick="playNext(STATE.statsTopTracks[${i}])" title="Lire ensuite">⤵</button>
+        ${trackDlBtn(t)}
+      </span></td>
+      <td class="num">${i + 1}</td>
+      <td><b>${esc(t.artist)}</b></td>
+      <td>${esc(t.title)}</td>
+      <td style="color:var(--muted)">${esc(t.album)}</td>
+      <td class="num"><b>${t.plays}</b></td>
+      <td class="num">${fmtDur(t.duration)}</td>
+    </tr>`).join('');
+
+    $('#libContent').innerHTML = `
+      <div class="persona-banner">
+        <div>
+          <div style="font-size:0.78rem;text-transform:uppercase;letter-spacing:0.5px;color:var(--muted)">Rétrospective de ${esc(who)}</div>
+          <div style="font-size:1.25rem;font-weight:700;margin-top:2px">✨ ${esc(data.persona)}</div>
+          ${pr.avg_bpm ? `<div style="font-size:0.84rem;color:var(--muted);margin-top:3px">Tempo moyen <b>${pr.avg_bpm} BPM</b> • Énergie <b>${Math.round((pr.energy || 0) * 100)}%</b>${pr.top_key ? ` • Tonalité favorite : <b>${esc(pr.top_key)}</b>` : ''}${pr.major_pct ? ` • ${pr.major_pct}% Majeur` : ''}</div>` : ''}
+        </div>
+        ${STATE.statsTopTracks.length ? '<button class="btn primary sm" onclick="playQueue(STATE.statsTopTracks, 0)">▶ Lire mon Top titres</button>' : ''}
+      </div>
+      <div class="kpi-grid">
+        <div class="card kpi"><div class="label">Écoutes</div><div class="val">${data.total_plays.toLocaleString('fr-FR')}</div><div class="sub">sur ${data.active_days} jour(s) actif(s)</div></div>
+        <div class="card kpi"><div class="label">Temps d'écoute</div><div class="val">${fmtDur(data.total_duration)}</div><div class="sub">${Math.round((data.total_duration || 0) / 60).toLocaleString('fr-FR')} minutes cumulées</div></div>
+        <div class="card kpi"><div class="label">Titres uniques</div><div class="val">${data.unique_tracks.toLocaleString('fr-FR')}</div><div class="sub">morceaux différents</div></div>
+        <div class="card kpi"><div class="label">Artistes uniques</div><div class="val">${data.unique_artists.toLocaleString('fr-FR')}</div><div class="sub">univers explorés</div></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Profil acoustique personnel</h2>
+          <div id="statsRadarBox" style="text-align:center"></div>
+        </div>
+        <div class="card">
+          <h2>Heures d'écoute (0h – 23h)</h2>
+          <div id="statsHoursBox"></div>
+        </div>
+      </div>
+      ${data.top_genres && data.top_genres.length ? `<div class="card" style="margin-bottom:16px"><h2>Genres les plus écoutés</h2><div class="bar-list">${data.top_genres.map(g => `
+        <div class="bar-row"><div class="bar-name">${esc(g.genre)}</div><div class="bar-bg"><div class="bar-fg" style="width:${(g.count * 100 / maxG).toFixed(1)}%"></div></div><div class="bar-cnt">${g.count}</div></div>`).join('')}</div></div>` : ''}
+      ${topArtHtml ? `<h3 style="margin:14px 0 10px 0">Top Artistes</h3><div class="artist-grid" style="margin-bottom:18px">${topArtHtml}</div>` : ''}
+      ${topAlbHtml ? `<h3 style="margin:14px 0 10px 0">Top Albums</h3><div class="album-grid" style="margin-bottom:18px">${topAlbHtml}</div>` : ''}
+      ${topTrackRows ? `<h3 style="margin:14px 0 10px 0">Top Titres</h3><div class="scroll-x"><table>
+        <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">Écoutes</th><th class="num">Durée</th></tr></thead>
+        <tbody>${topTrackRows}</tbody></table></div>` : ''}
+    `;
+    const globalSt = STATE.overview ? STATE.overview.stats : null;
+    const globalRadar = globalSt ? {
+      energy: globalSt.avg_energy, brightness: globalSt.avg_brightness, groove: globalSt.avg_groove,
+      acousticness: globalSt.avg_acoustic, vocalness: globalSt.avg_vocal,
+      onset_norm: Math.min(1, (globalSt.avg_onset || 0) / 5.5),
+    } : null;
+    if (pr.analyzed_plays) renderRadar($('#statsRadarBox'), pr, globalRadar);
+    else $('#statsRadarBox').innerHTML = '<div style="color:var(--muted);padding:24px">Pas assez de titres analysés pour tracer le radar.</div>';
+    renderHistogram($('#statsHoursBox'), data.hours_hist, 'var(--accent2)');
+    highlightPlayingRows();
+  } catch (e) {
+    $('#libContent').innerHTML = `<div style="color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+
+// --- Smart Playlists Modal (Creator & Editor) ---
+const SMART_PRESETS = [
+  { label: '♥ Favoris énergiques', name: 'Mes favoris énergiques', rules: { source: 'starred', energy_min: 0.6, order: 'flow', limit: 40 } },
+  { label: '🌙 Calme du soir', name: 'Ambiance calme du soir', rules: { source: 'mood', mood: 'calme', order: 'ramp_down', limit: 35 } },
+  { label: '🧭 Jamais écoutés', name: 'Découvertes jamais écoutées', rules: { source: 'unplayed', order: 'flow', limit: 40 } },
+  { label: '🆕 Ajouts récents (30j)', name: 'Ajouts des 30 derniers jours', rules: { source: 'recent_added', days: 30, order: 'recent_added', limit: 50 } },
+];
+
+function openSmartPlaylistModal(existingPl = null) {
+  const r = (existingPl && existingPl.params) ? existingPl.params : {};
+  const moods = (STATE.meta && STATE.meta.moods) || [];
+  $('#smartPlModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h2 style="margin:0">${existingPl ? 'Modifier la playlist dynamique ⚡' : 'Nouvelle playlist dynamique ⚡'}</h2>
+      <button class="btn sm" onclick="$('#smartPlModalBg').classList.remove('open')">Fermer</button>
+    </div>
+    ${!existingPl ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+      <span style="font-size:0.78rem;color:var(--muted);align-self:center">Modèles :</span>
+      ${SMART_PRESETS.map((pr, i) => `<button class="btn sm" onclick="applySmartPreset(${i})">${pr.label}</button>`).join('')}
+    </div>` : ''}
+    <div class="form-grid">
+      <div class="field"><label>Nom de la playlist</label><input type="text" id="spName" value="${esc(existingPl ? existingPl.name : '')}" placeholder="ex. Mes favoris rock rapide"></div>
+      <div class="field"><label>Source</label>
+        <select id="spSource">
+          <option value="all" ${(r.source || 'all') === 'all' ? 'selected' : ''}>Toute la bibliothèque</option>
+          <option value="starred" ${r.source === 'starred' ? 'selected' : ''}>Mes favoris ♥</option>
+          <option value="unplayed" ${r.source === 'unplayed' ? 'selected' : ''}>Jamais écoutés</option>
+          <option value="recent_added" ${r.source === 'recent_added' ? 'selected' : ''}>Ajouts récents</option>
+          <option value="mood" ${r.source === 'mood' ? 'selected' : ''}>Ambiance acoustique</option>
+        </select>
+      </div>
+      <div class="field" id="spMoodWrap"><label>Ambiance (si source = Ambiance)</label>
+        <select id="spMood">${moods.map(m => `<option value="${esc(m.key)}" ${r.mood === m.key ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
+      </div>
+      <div class="field" id="spDaysWrap"><label>Derniers X jours (si Ajouts récents)</label><input type="number" id="spDays" value="${r.days || 30}" min="1" max="3650"></div>
+      <div class="field"><label>Genre(s) (optionnel, virgules)</label><input type="text" id="spGenre" value="${esc(Array.isArray(r.genres) ? r.genres.join(', ') : (r.genre || ''))}" placeholder="ex. Rock, Jazz"></div>
+      <div class="field"><label>Enchaînement</label>
+        <select id="spOrder">
+          <option value="flow" ${(r.order || 'flow') === 'flow' ? 'selected' : ''}>Fluide (acoustique + Camelot)</option>
+          <option value="ramp_up" ${r.order === 'ramp_up' ? 'selected' : ''}>Montée en puissance</option>
+          <option value="ramp_down" ${r.order === 'ramp_down' ? 'selected' : ''}>Descente calme</option>
+          <option value="random" ${r.order === 'random' ? 'selected' : ''}>Aléatoire</option>
+          <option value="recent_added" ${r.order === 'recent_added' ? 'selected' : ''}>Plus récents d'abord</option>
+        </select>
+      </div>
+      <div class="field"><label>BPM min</label><input type="number" id="spBpmMin" value="${r.bpm_min ?? ''}"></div>
+      <div class="field"><label>BPM max</label><input type="number" id="spBpmMax" value="${r.bpm_max ?? ''}"></div>
+      <div class="field"><label>Énergie min (0-1)</label><input type="number" step="0.05" min="0" max="1" id="spEMin" value="${r.energy_min ?? ''}"></div>
+      <div class="field"><label>Énergie max (0-1)</label><input type="number" step="0.05" min="0" max="1" id="spEMax" value="${r.energy_max ?? ''}"></div>
+      <div class="field"><label>Année min</label><input type="number" id="spYMin" value="${r.year_min ?? ''}"></div>
+      <div class="field"><label>Année max</label><input type="number" id="spYMax" value="${r.year_max ?? ''}"></div>
+      <div class="field"><label>Nombre de titres</label><input type="number" id="spLimit" value="${r.limit || 40}" min="5" max="200"></div>
+      <div class="field"><label>Max titres / artiste</label><input type="number" id="spMaxArt" value="${r.max_per_artist ?? 2}" min="0" max="20"></div>
+    </div>
+    ${STATE.authRequired ? `<label class="check-row"><input type="checkbox" id="spPub" ${(existingPl ? existingPl.is_public !== false : true) ? 'checked' : ''}> Playlist publique</label>` : ''}
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
+      <button class="btn" onclick="$('#smartPlModalBg').classList.remove('open')">Annuler</button>
+      <button class="btn primary" id="spSaveBtn">⚡ Enregistrer la playlist dynamique</button>
+    </div>
+  `;
+  const syncVis = () => {
+    const src = $('#spSource').value;
+    $('#spMoodWrap').style.display = src === 'mood' ? '' : 'none';
+    $('#spDaysWrap').style.display = src === 'recent_added' ? '' : 'none';
+  };
+  $('#spSource').addEventListener('change', syncVis);
+  syncVis();
+  $('#spSaveBtn').addEventListener('click', async () => {
+    const name = ($('#spName').value || '').trim();
+    if (!name) return toast('Indiquez un nom de playlist.', true);
+    const rules = {
+      source: $('#spSource').value,
+      mood: $('#spSource').value === 'mood' ? $('#spMood').value : '',
+      days: Number($('#spDays').value || 30),
+      genre: $('#spGenre').value.trim(),
+      order: $('#spOrder').value,
+      bpm_min: $('#spBpmMin').value !== '' ? Number($('#spBpmMin').value) : null,
+      bpm_max: $('#spBpmMax').value !== '' ? Number($('#spBpmMax').value) : null,
+      energy_min: $('#spEMin').value !== '' ? Number($('#spEMin').value) : null,
+      energy_max: $('#spEMax').value !== '' ? Number($('#spEMax').value) : null,
+      year_min: $('#spYMin').value !== '' ? Number($('#spYMin').value) : null,
+      year_max: $('#spYMax').value !== '' ? Number($('#spYMax').value) : null,
+      limit: Number($('#spLimit').value || 40),
+      max_per_artist: Number($('#spMaxArt').value || 2),
+    };
+    try {
+      const saved = await api('/api/playlists/smart', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          name,
+          rules,
+          is_public: $('#spPub') ? $('#spPub').checked : true,
+        }),
+      });
+      $('#smartPlModalBg').classList.remove('open');
+      toast(`Playlist dynamique « ${saved.name} » enregistrée (${saved.track_count} titres) !`);
+      await loadPlaylists();
+      selectPlaylist(saved.id);
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#smartPlModalBg').classList.add('open');
+}
+
+function applySmartPreset(idx) {
+  const pr = SMART_PRESETS[idx];
+  if (!pr) return;
+  $('#spName').value = pr.name;
+  $('#spSource').value = pr.rules.source || 'all';
+  $('#spSource').dispatchEvent(new Event('change'));
+  if (pr.rules.mood) $('#spMood').value = pr.rules.mood;
+  if (pr.rules.days) $('#spDays').value = pr.rules.days;
+  $('#spOrder').value = pr.rules.order || 'flow';
+  $('#spEMin').value = pr.rules.energy_min ?? '';
+  $('#spEMax').value = pr.rules.energy_max ?? '';
+  $('#spLimit').value = pr.rules.limit || 40;
+}
+
+$('#newSmartPlBtn').addEventListener('click', () => openSmartPlaylistModal(null));
+$('#smartPlModalBg').addEventListener('click', ev => { if (ev.target === $('#smartPlModalBg')) $('#smartPlModalBg').classList.remove('open'); });
+
+// --- Admin Library Audit Modal ---
+STATE.auditData = null;
+STATE.auditTab = 'duplicates';
+
+function renderAuditModal() {
+  const d = STATE.auditData;
+  if (!d) return;
+  const tab = STATE.auditTab;
+  let bodyHtml = '';
+  if (tab === 'duplicates') {
+    bodyHtml = (d.duplicates || []).length
+      ? d.duplicates.map((g, gi) => `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--surface2)">
+          <div style="font-weight:700;margin-bottom:6px">${esc(g.artist)} — ${esc(g.title)} <span class="badge">${g.count} fichiers</span></div>
+          ${g.items.map((it, ii) => `<div style="display:flex;align-items:center;gap:8px;font-size:0.8rem;padding:3px 0;border-top:1px solid var(--border)">
+            <button class="btn sm play-btn" onclick="playQueue([STATE.auditData.duplicates[${gi}].items[${ii}]], 0)" title="Écouter">▶</button>
+            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(it.path)}">${esc(it.album)} — <code style="color:var(--muted)">${esc(it.path)}</code></span>
+            <span style="color:var(--muted);white-space:nowrap">${fmtDur(it.duration)} • ${fmtMB(it.size)}</span>
+          </div>`).join('')}
+        </div>`).join('')
+      : '<div style="color:var(--green);padding:20px;text-align:center">Aucun doublon évident détecté !</div>';
+  } else if (tab === 'incomplete') {
+    bodyHtml = (d.incomplete_albums || []).length
+      ? `<div class="scroll-x"><table><thead><tr><th>Artiste</th><th>Album</th><th class="num">Présentes</th><th>Pistes manquantes</th><th></th></tr></thead><tbody>
+        ${d.incomplete_albums.map(a => `<tr>
+          <td><b>${esc(a.artist)}</b></td>
+          <td>${esc(a.album)}</td>
+          <td class="num">${a.present} / ${a.expected_max}</td>
+          <td><span class="badge min">#${a.missing_numbers.join(', #')}</span></td>
+          <td><button class="btn sm" onclick="$('#auditModalBg').classList.remove('open');jumpToAlbum('${encArg(a.artist)}','${encArg(a.album)}')">Ouvrir</button></td>
+        </tr>`).join('')}</tbody></table></div>`
+      : '<div style="color:var(--green);padding:20px;text-align:center">Aucun album incomplet détecté !</div>';
+  } else if (tab === 'covers') {
+    bodyHtml = (d.missing_covers || []).length
+      ? `<div class="scroll-x"><table><thead><tr><th>Artiste</th><th>Album</th><th class="num">Année</th><th class="num">Titres</th><th></th></tr></thead><tbody>
+        ${d.missing_covers.map(a => `<tr>
+          <td><b>${esc(a.artist)}</b></td>
+          <td>${esc(a.album)}</td>
+          <td class="num">${a.year || '-'}</td>
+          <td class="num">${a.song_count}</td>
+          <td><button class="btn sm" onclick="$('#auditModalBg').classList.remove('open');jumpToAlbum('${encArg(a.artist)}','${encArg(a.album)}')">Ouvrir</button></td>
+        </tr>`).join('')}</tbody></table></div>`
+      : '<div style="color:var(--green);padding:20px;text-align:center">Tous les albums disposent d\'une pochette !</div>';
+  } else {
+    const ti = d.tag_issues || {};
+    bodyHtml = `
+      <div class="kpi-grid">
+        <div class="card kpi"><div class="label">Sans artiste</div><div class="val">${ti.missing_artist || 0}</div></div>
+        <div class="card kpi"><div class="label">Sans album</div><div class="val">${ti.missing_album || 0}</div></div>
+        <div class="card kpi"><div class="label">Sans année</div><div class="val">${ti.missing_year || 0}</div></div>
+        <div class="card kpi"><div class="label">Sans genre</div><div class="val">${ti.missing_genre || 0}</div></div>
+        <div class="card kpi"><div class="label">Non analysés</div><div class="val">${ti.unanalyzed || 0}</div></div>
+      </div>
+      ${(ti.samples || []).length ? `<div class="scroll-x"><table><thead><tr><th>Artiste</th><th>Titre</th><th>Album</th><th>Manquants</th></tr></thead><tbody>
+        ${ti.samples.map(s => `<tr><td>${esc(s.artist)}</td><td>${esc(s.title)}</td><td style="color:var(--muted)">${esc(s.album)}</td><td>${s.issues.map(x => `<span class="badge">${esc(x)}</span>`).join(' ')}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}`;
+  }
+
+  $('#auditModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0">🩺 Audit de la bibliothèque (${d.total_tracks.toLocaleString('fr-FR')} titres • ${d.total_albums.toLocaleString('fr-FR')} albums)</h2>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm" onclick="openAuditModal()">↻ Relancer</button>
+        <button class="btn sm" onclick="$('#auditModalBg').classList.remove('open')">Fermer</button>
+      </div>
+    </div>
+    <div class="subnav">
+      <button class="btn sm ${tab === 'duplicates' ? 'active' : ''}" onclick="STATE.auditTab='duplicates';renderAuditModal()">Doublons (${d.duplicates_total})</button>
+      <button class="btn sm ${tab === 'incomplete' ? 'active' : ''}" onclick="STATE.auditTab='incomplete';renderAuditModal()">Pistes manquantes (${d.incomplete_total})</button>
+      <button class="btn sm ${tab === 'covers' ? 'active' : ''}" onclick="STATE.auditTab='covers';renderAuditModal()">Sans pochette (${d.missing_covers_total})</button>
+      <button class="btn sm ${tab === 'tags' ? 'active' : ''}" onclick="STATE.auditTab='tags';renderAuditModal()">Tags incomplets</button>
+    </div>
+    <div>${bodyHtml}</div>
+  `;
+}
+
+async function openAuditModal() {
+  $('#auditModalBg').classList.add('open');
+  $('#auditModal').innerHTML = '<div style="padding:28px;text-align:center;color:var(--muted)">Analyse de la bibliothèque en cours (doublons, pistes manquantes, pochettes, tags)…</div>';
+  try {
+    STATE.auditData = await api('/api/admin/audit');
+    renderAuditModal();
+  } catch (e) {
+    $('#auditModal').innerHTML = `<div style="color:var(--red);padding:20px">${esc(e.message)}</div>`;
+  }
+}
+
+$('#auditAdminBtn').addEventListener('click', () => { closeHeaderMenu(); openAuditModal(); });
+$('#auditModalBg').addEventListener('click', ev => { if (ev.target === $('#auditModalBg')) $('#auditModalBg').classList.remove('open'); });
+
+// --- PWA Service Worker & Install Prompt ---
+let _deferredPwaPrompt = null;
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+window.addEventListener('beforeinstallprompt', ev => {
+  ev.preventDefault();
+  _deferredPwaPrompt = ev;
+  const btn = $('#pwaInstallBtn');
+  if (btn) btn.style.display = '';
+});
+$('#pwaInstallBtn').addEventListener('click', async () => {
+  closeHeaderMenu();
+  if (!_deferredPwaPrompt) return;
+  _deferredPwaPrompt.prompt();
+  try { await _deferredPwaPrompt.userChoice; } catch {}
+  _deferredPwaPrompt = null;
+  $('#pwaInstallBtn').style.display = 'none';
+});
 
 initAll().then(() => startNowPlayingPolling());
 </script>

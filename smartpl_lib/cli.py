@@ -7,7 +7,9 @@ import datetime
 import getpass
 import os
 import re
+import shlex
 import sqlite3
+import subprocess
 import sys
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -27,9 +29,11 @@ from .db import (
     Track,
     backup_db,
     delete_playlist,
+    export_analysis_bundle,
     get_playlist,
     get_playlist_track_paths,
     get_stats,
+    import_analysis_bundle,
     list_playlists,
     load_tracks,
     open_db,
@@ -1262,6 +1266,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_bak = sub.add_parser("backup", help="Créer une sauvegarde à chaud de la base SQLite (fichier ou dossier)")
     p_bak.add_argument("destination", help="Fichier .db ou dossier de destination (ex. /stock/backups)")
 
+    p_sync = sub.add_parser(
+        "sync-analysis",
+        help="Synchroniser uniquement les analyses acoustiques (sans toucher aux comptes, favoris, playlists ni historiques)",
+    )
+    sync_sub = p_sync.add_subparsers(dest="sync_cmd", required=True)
+
+    p_sexp = sync_sub.add_parser("export", help="Exporter les analyses acoustiques en archive .jsonl.gz (ou '-' pour stdout)")
+    p_sexp.add_argument("-o", "--output", required=True, help="Fichier .jsonl.gz de sortie (ou '-' pour stdout)")
+    p_sexp.add_argument("--min-version", type=int, default=1, help="Version minimale d'analyse à exporter (défaut : 1)")
+
+    p_simp = sync_sub.add_parser("import", help="Importer des analyses acoustiques dans la base locale (sans toucher aux données utilisateurs)")
+    p_simp.add_argument("source", help="Fichier .jsonl.gz (ou '-' pour stdin)")
+    p_simp.add_argument("--from-prefix", default="", help="Préfixe de chemin source à remplacer (ex. /mnt/mp3)")
+    p_simp.add_argument("--to-prefix", default="", help="Préfixe de chemin cible (ex. /oeuf/mp3)")
+    p_simp.add_argument("--force", action="store_true", help="Écraser même les pistes déjà analysées à version égale")
+
+    p_spush = sync_sub.add_parser("push", help="Pousser les analyses acoustiques locales vers un serveur distant via SSH (ex. peher)")
+    p_spush.add_argument("host", help="Hôte SSH cible (ex. peher ou Pat@music.peher.fr)")
+    p_spush.add_argument("--remote-smartpl", default="/home/Pat/bin/smartpl", help="Chemin du binaire smartpl distant (défaut : /home/Pat/bin/smartpl)")
+    p_spush.add_argument("--remote-db", default="", help="Chemin explicite de la base SQLite distante (optionnel)")
+    p_spush.add_argument("--from-prefix", default="", help="Préfixe de chemin local à réécrire")
+    p_spush.add_argument("--to-prefix", default="", help="Préfixe de chemin distant")
+    p_spush.add_argument("--min-version", type=int, default=1, help="Version minimale d'analyse à pousser (défaut : 1)")
+    p_spush.add_argument("--force", action="store_true", help="Écraser même les pistes déjà analysées à version égale")
+
     p_web = sub.add_parser("web", help="Lancer l'interface web graphique locale (tableau de bord, explorateur, playlists)")
     p_web.add_argument("--host", default="127.0.0.1", help="Adresse d'écoute (défaut : 127.0.0.1)")
     p_web.add_argument("--port", type=int, default=8765, help="Port HTTP (défaut : 8765)")
@@ -1400,6 +1429,60 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(red(f"Erreur de sauvegarde : {exc}"), file=sys.stderr)
                 return 1
             return 0
+        if args.cmd == "sync-analysis":
+            if args.sync_cmd == "export":
+                if args.output == "-":
+                    cnt = export_analysis_bundle(conn, sys.stdout.buffer, min_version=args.min_version)
+                    print(green(f"Exporté {cnt} analyse(s) vers stdout."), file=sys.stderr)
+                else:
+                    cnt = export_analysis_bundle(conn, args.output, min_version=args.min_version)
+                    sz = os.path.getsize(args.output)
+                    print(green(f"Exporté {cnt} analyse(s) vers {args.output} ({fmt_size_mb(sz)})"))
+                return 0
+            if args.sync_cmd == "import":
+                src: Any = sys.stdin.buffer if args.source == "-" else args.source
+                rep = import_analysis_bundle(
+                    conn,
+                    src,
+                    from_prefix=args.from_prefix,
+                    to_prefix=args.to_prefix,
+                    force=args.force,
+                )
+                print(
+                    green(
+                        f"Synchronisation acoustique terminée : {rep['updated']} mise(s) à jour, "
+                        f"{rep['skipped_up_to_date']} déjà à jour, {rep['unmatched']} absente(s) en base "
+                        f"({rep['read']} lues)."
+                    )
+                )
+                return 0
+            if args.sync_cmd == "push":
+                remote_parts = [args.remote_smartpl]
+                if args.remote_db:
+                    remote_parts.extend(["--db", args.remote_db])
+                remote_parts.extend(["sync-analysis", "import", "-"])
+                if args.from_prefix:
+                    remote_parts.extend(["--from-prefix", args.from_prefix])
+                if args.to_prefix:
+                    remote_parts.extend(["--to-prefix", args.to_prefix])
+                if args.force:
+                    remote_parts.append("--force")
+                remote_cmd = " ".join(shlex.quote(x) for x in remote_parts)
+                ssh_cmd = ["ssh", "-x", args.host, remote_cmd]
+                print(cyan(f"Envoi des analyses acoustiques vers {args.host}…"))
+                proc = subprocess.Popen(ssh_cmd, stdin=subprocess.PIPE)
+                assert proc.stdin is not None
+                try:
+                    cnt = export_analysis_bundle(conn, proc.stdin, min_version=args.min_version)
+                finally:
+                    proc.stdin.close()
+                rc = proc.wait()
+                if rc != 0:
+                    print(red(f"Échec du push SSH (code {rc})."), file=sys.stderr)
+                    return rc
+                print(green(f"Flux de {cnt} analyse(s) transmis à {args.host} sans toucher aux données utilisateurs."))
+                return 0
+            return 1
         if args.cmd == "web":
             actual_db = conn.execute("PRAGMA database_list").fetchone()["file"] or args.db
             conn.close()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import gzip
 import json
 import os
 import re
@@ -97,6 +98,8 @@ class SavedPlaylist:
     owner_id: Optional[int] = None
     owner_name: str = ""
     is_public: bool = True
+    is_smart: bool = False
+    is_collaborative: bool = False
 
 
 SCHEMA_SQL = """
@@ -174,6 +177,8 @@ CREATE TABLE IF NOT EXISTS playlists (
     last_export_path TEXT NOT NULL DEFAULT '',
     owner_id         INTEGER REFERENCES users(id) ON DELETE SET NULL,
     is_public        INTEGER NOT NULL DEFAULT 1,
+    is_smart         INTEGER NOT NULL DEFAULT 0,
+    is_collaborative INTEGER NOT NULL DEFAULT 0,
     created_at       REAL NOT NULL,
     updated_at       REAL NOT NULL
 );
@@ -210,6 +215,15 @@ CREATE TABLE IF NOT EXISTS play_history (
 CREATE INDEX IF NOT EXISTS idx_play_history_user_time ON play_history(user_id, played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_play_history_time ON play_history(played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_play_history_track ON play_history(track_path);
+
+CREATE TABLE IF NOT EXISTS track_lyrics (
+    track_path TEXT PRIMARY KEY,
+    plain      TEXT NOT NULL DEFAULT '',
+    synced     TEXT NOT NULL DEFAULT '',
+    source     TEXT NOT NULL DEFAULT '',
+    fetched_at REAL NOT NULL,
+    FOREIGN KEY (track_path) REFERENCES tracks(path) ON DELETE CASCADE
+);
 """
 
 
@@ -263,6 +277,8 @@ _V2_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
 _PLAYLIST_MIGRATION_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("owner_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL"),
     ("is_public", "INTEGER NOT NULL DEFAULT 1"),
+    ("is_smart", "INTEGER NOT NULL DEFAULT 0"),
+    ("is_collaborative", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -694,6 +710,8 @@ def _row_to_playlist(row: sqlite3.Row) -> SavedPlaylist:
         owner_id=row["owner_id"] if "owner_id" in keys else None,
         owner_name=(row["owner_name"] or "") if "owner_name" in keys else "",
         is_public=bool(row["is_public"]) if ("is_public" in keys and row["is_public"] is not None) else True,
+        is_smart=bool(row["is_smart"]) if ("is_smart" in keys and row["is_smart"] is not None) else False,
+        is_collaborative=bool(row["is_collaborative"]) if ("is_collaborative" in keys and row["is_collaborative"] is not None) else False,
     )
 
 
@@ -708,6 +726,8 @@ def save_playlist(
     last_export_path: str = "",
     owner_id: Optional[int] = None,
     is_public: Optional[bool] = None,
+    is_smart: Optional[bool] = None,
+    is_collaborative: Optional[bool] = None,
 ) -> SavedPlaylist:
     """Create or update a named playlist and its ordered track list in SQLite."""
     clean_name = name.strip()
@@ -717,39 +737,51 @@ def save_playlist(
     now = time.time()
     params_json = json.dumps(params or {}, ensure_ascii=False, sort_keys=True)
 
-    existing = conn.execute("SELECT id, created_at, owner_id, is_public FROM playlists WHERE name = ?", (clean_name,)).fetchone()
+    existing = conn.execute(
+        "SELECT id, created_at, owner_id, is_public, is_smart, is_collaborative FROM playlists WHERE name = ?",
+        (clean_name,),
+    ).fetchone()
     if existing:
         pl_id = existing["id"]
         new_owner = existing["owner_id"] if existing["owner_id"] is not None else owner_id
         new_public = int(bool(is_public)) if is_public is not None else (1 if existing["is_public"] is None else int(existing["is_public"]))
+        new_smart = int(bool(is_smart)) if is_smart is not None else int(existing["is_smart"] or 0)
+        new_collab = int(bool(is_collaborative)) if is_collaborative is not None else int(existing["is_collaborative"] or 0)
+        if new_collab:
+            new_public = 1
         conn.execute(
             """
             UPDATE playlists
             SET kind=?, params_json=?, order_mode=?,
                 source_path=CASE WHEN ? != '' THEN ? ELSE source_path END,
                 last_export_path=CASE WHEN ? != '' THEN ? ELSE last_export_path END,
-                owner_id=?, is_public=?,
+                owner_id=?, is_public=?, is_smart=?, is_collaborative=?,
                 updated_at=?
             WHERE id=?
             """,
-            (kind, params_json, order_mode, source_path, source_path, last_export_path, last_export_path, new_owner, new_public, now, pl_id),
+            (kind, params_json, order_mode, source_path, source_path, last_export_path, last_export_path, new_owner, new_public, new_smart, new_collab, now, pl_id),
         )
         conn.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?", (pl_id,))
     else:
         pub_val = 1 if is_public is None else int(bool(is_public))
+        smart_val = 1 if is_smart else 0
+        collab_val = 1 if is_collaborative else 0
+        if collab_val:
+            pub_val = 1
         cur = conn.execute(
             """
-            INSERT INTO playlists (name, kind, params_json, order_mode, source_path, last_export_path, owner_id, is_public, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO playlists (name, kind, params_json, order_mode, source_path, last_export_path, owner_id, is_public, is_smart, is_collaborative, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (clean_name, kind, params_json, order_mode, source_path, last_export_path, owner_id, pub_val, now, now),
+            (clean_name, kind, params_json, order_mode, source_path, last_export_path, owner_id, pub_val, smart_val, collab_val, now, now),
         )
         pl_id = cur.lastrowid
 
-    conn.executemany(
-        "INSERT INTO playlist_tracks (playlist_id, position, track_path) VALUES (?, ?, ?)",
-        [(pl_id, pos, t.path) for pos, t in enumerate(tracks, 1)],
-    )
+    if tracks:
+        conn.executemany(
+            "INSERT INTO playlist_tracks (playlist_id, position, track_path) VALUES (?, ?, ?)",
+            [(pl_id, pos, t.path) for pos, t in enumerate(tracks, 1)],
+        )
     conn.commit()
     pl, _ = get_playlist(conn, clean_name)
     assert pl is not None
@@ -790,9 +822,66 @@ def list_playlists(
 
 
 def update_playlist_visibility(conn: sqlite3.Connection, playlist_id: int, is_public: bool) -> None:
+    if not is_public:
+        conn.execute(
+            "UPDATE playlists SET is_public = 0, is_collaborative = 0, updated_at = ? WHERE id = ?",
+            (time.time(), playlist_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE playlists SET is_public = 1, updated_at = ? WHERE id = ?",
+            (time.time(), playlist_id),
+        )
+    conn.commit()
+
+
+def update_playlist_collaborative(conn: sqlite3.Connection, playlist_id: int, is_collaborative: bool) -> None:
+    if is_collaborative:
+        conn.execute(
+            "UPDATE playlists SET is_collaborative = 1, is_public = 1, updated_at = ? WHERE id = ?",
+            (time.time(), playlist_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE playlists SET is_collaborative = 0, updated_at = ? WHERE id = ?",
+            (time.time(), playlist_id),
+        )
+    conn.commit()
+
+
+def get_cached_lyrics(conn: sqlite3.Connection, track_path: str) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        "SELECT plain, synced, source, fetched_at FROM track_lyrics WHERE track_path = ?",
+        (track_path,),
+    ).fetchone()
+    if not row:
+        return None
+    return {
+        "plain": row["plain"] or "",
+        "synced": row["synced"] or "",
+        "source": row["source"] or "",
+        "fetched_at": float(row["fetched_at"] or 0.0),
+    }
+
+
+def save_cached_lyrics(
+    conn: sqlite3.Connection,
+    track_path: str,
+    plain: str,
+    synced: str,
+    source: str,
+) -> None:
     conn.execute(
-        "UPDATE playlists SET is_public = ?, updated_at = ? WHERE id = ?",
-        (1 if is_public else 0, time.time(), playlist_id),
+        """
+        INSERT INTO track_lyrics (track_path, plain, synced, source, fetched_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(track_path) DO UPDATE SET
+            plain=excluded.plain,
+            synced=excluded.synced,
+            source=excluded.source,
+            fetched_at=excluded.fetched_at
+        """,
+        (track_path, plain or "", synced or "", source or "", time.time()),
     )
     conn.commit()
 
@@ -1482,4 +1571,341 @@ def sync_library(
         "bad_encoding": len(bad_paths),
         "bad_paths": bad_paths,
         "interrupted": int(interrupted),
+    }
+
+
+def get_personal_stats(
+    conn: sqlite3.Connection,
+    user_id: Optional[int] = None,
+    period: str = "all",
+) -> Dict[str, Any]:
+    """Compute personal listening retrospective ('Wrapped') for a user and period."""
+    now = time.time()
+    cutoffs = {
+        "week": now - 7 * 86400.0,
+        "month": now - 30 * 86400.0,
+        "year": now - 365 * 86400.0,
+        "all": 0.0,
+    }
+    clean_period = period if period in cutoffs else "all"
+    since = cutoffs[clean_period]
+
+    where = ["ph.played_at >= ?"]
+    args: List[Any] = [since]
+    if user_id is not None:
+        where.append("ph.user_id = ?")
+        args.append(int(user_id))
+    sql_where = " AND ".join(where)
+
+    rows = conn.execute(
+        f"""
+        SELECT ph.played_at, COALESCE(ph.client, '') AS client, t.*
+        FROM play_history ph
+        JOIN tracks t ON t.path = ph.track_path
+        WHERE {sql_where}
+        ORDER BY ph.played_at DESC
+        """,
+        args,
+    ).fetchall()
+
+    total_plays = len(rows)
+    if total_plays == 0:
+        return {
+            "period": clean_period,
+            "total_plays": 0,
+            "unique_tracks": 0,
+            "unique_artists": 0,
+            "total_duration": 0.0,
+            "active_days": 0,
+            "hours_hist": [{"label": f"{h:02d}h", "count": 0} for h in range(24)],
+            "top_artists": [],
+            "top_albums": [],
+            "top_tracks": [],
+            "top_genres": [],
+            "profile": {},
+            "persona": "Prêt à lancer vos premières écoutes !",
+        }
+
+    unique_tracks: set[str] = set()
+    unique_artists: set[str] = set()
+    active_days: set[str] = set()
+    total_dur = 0.0
+    hours = [0] * 24
+
+    artist_counts: Dict[str, Dict[str, Any]] = {}
+    album_counts: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    track_counts: Dict[str, Tuple[Track, int]] = {}
+    genre_counts: Dict[str, int] = {}
+    key_counts: Dict[str, int] = {}
+    clients: Dict[str, int] = {}
+
+    an_n = 0
+    bpm_sum = 0.0
+    bpm_n = 0
+    e_sum = 0.0
+    br_sum = 0.0
+    gr_sum = 0.0
+    ac_sum = 0.0
+    vo_sum = 0.0
+    on_sum = 0.0
+    maj_n = 0
+    min_n = 0
+
+    for r in rows:
+        tr = _row_to_track(r)
+        ts = float(r["played_at"])
+        lt = time.localtime(ts)
+        hours[lt.tm_hour] += 1
+        active_days.add(f"{lt.tm_year}-{lt.tm_mon:02d}-{lt.tm_mday:02d}")
+
+        art = tr.artist or "Artiste inconnu"
+        alb = tr.album or "Album inconnu"
+        unique_tracks.add(tr.path)
+        unique_artists.add(art)
+        total_dur += max(0.0, float(tr.duration or 0.0))
+
+        cl = (r["client"] or "Web").strip() or "Web"
+        clients[cl] = clients.get(cl, 0) + 1
+
+        if art not in artist_counts:
+            artist_counts[art] = {"artist": art, "plays": 0, "duration": 0.0, "cover_path": tr.path}
+        artist_counts[art]["plays"] += 1
+        artist_counts[art]["duration"] += max(0.0, float(tr.duration or 0.0))
+
+        ak = (art, alb)
+        if ak not in album_counts:
+            album_counts[ak] = {"artist": art, "album": alb, "plays": 0, "cover_path": tr.path, "year": tr.year}
+        album_counts[ak]["plays"] += 1
+
+        if tr.path in track_counts:
+            track_counts[tr.path] = (tr, track_counts[tr.path][1] + 1)
+        else:
+            track_counts[tr.path] = (tr, 1)
+
+        if tr.genre:
+            genre_counts[tr.genre] = genre_counts.get(tr.genre, 0) + 1
+
+        if tr.analyzed:
+            an_n += 1
+            if tr.bpm > 0:
+                bpm_sum += tr.bpm
+                bpm_n += 1
+            e_sum += tr.energy
+            br_sum += tr.brightness
+            gr_sum += tr.groove
+            ac_sum += tr.acousticness
+            vo_sum += tr.vocalness
+            on_sum += tr.onset_density
+            if tr.key_mode == "major":
+                maj_n += 1
+            elif tr.key_mode == "minor":
+                min_n += 1
+            if tr.camelot:
+                lbl = f"{tr.key_name} ({tr.camelot})" if tr.key_name else tr.camelot
+                key_counts[lbl] = key_counts.get(lbl, 0) + 1
+
+    top_artists = sorted(artist_counts.values(), key=lambda x: (-x["plays"], x["artist"].casefold()))[:10]
+    top_albums = sorted(album_counts.values(), key=lambda x: (-x["plays"], x["album"].casefold()))[:10]
+    top_tracks_raw = sorted(track_counts.values(), key=lambda x: (-x[1], x[0].title.casefold()))[:15]
+    top_genres = [
+        {"genre": g, "count": c}
+        for g, c in sorted(genre_counts.items(), key=lambda kv: (-kv[1], kv[0].casefold()))[:8]
+    ]
+
+    profile: Dict[str, Any] = {}
+    persona = "Mélomane éclectique"
+    if an_n > 0:
+        avg_e = e_sum / an_n
+        avg_br = br_sum / an_n
+        avg_gr = gr_sum / an_n
+        avg_ac = ac_sum / an_n
+        avg_vo = vo_sum / an_n
+        avg_on = on_sum / an_n
+        avg_bpm = (bpm_sum / bpm_n) if bpm_n else 0.0
+        top_key = max(key_counts.items(), key=lambda kv: kv[1])[0] if key_counts else ""
+        profile = {
+            "analyzed_plays": an_n,
+            "avg_bpm": round(avg_bpm, 1),
+            "energy": round(avg_e, 3),
+            "brightness": round(avg_br, 3),
+            "groove": round(avg_gr, 3),
+            "acousticness": round(avg_ac, 3),
+            "vocalness": round(avg_vo, 3),
+            "onset_norm": round(min(1.0, avg_on / 5.5), 3),
+            "major_pct": round(100.0 * maj_n / max(1, maj_n + min_n), 1) if (maj_n + min_n) else 0.0,
+            "top_key": top_key,
+        }
+        night_plays = sum(hours[22:24]) + sum(hours[0:5])
+        if night_plays > total_plays * 0.35 and avg_e < 0.55:
+            persona = "Noctambule contemplatif"
+        elif avg_e >= 0.68:
+            persona = "Amateur d'adrénaline sonore"
+        elif avg_ac >= 0.58:
+            persona = "Mélomane organique & acoustique"
+        elif avg_gr >= 0.65:
+            persona = "Esprit groovy & rythmique"
+        elif avg_e <= 0.38:
+            persona = "Explorateur d'ambiances calmes"
+        elif len(unique_artists) >= max(8, total_plays * 0.6):
+            persona = "Grand explorateur curieux"
+        else:
+            persona = "Écoute équilibrée & variée"
+
+    return {
+        "period": clean_period,
+        "total_plays": total_plays,
+        "unique_tracks": len(unique_tracks),
+        "unique_artists": len(unique_artists),
+        "total_duration": round(total_dur, 1),
+        "active_days": len(active_days),
+        "clients": clients,
+        "hours_hist": [{"label": f"{h:02d}h", "count": hours[h]} for h in range(24)],
+        "top_artists": top_artists,
+        "top_albums": top_albums,
+        "top_tracks": [(tr, cnt) for tr, cnt in top_tracks_raw],
+        "top_genres": top_genres,
+        "profile": profile,
+        "persona": persona,
+    }
+
+
+_ANALYSIS_SYNC_COLS: Tuple[str, ...] = (
+    "path",
+    "size",
+    "analyzed",
+    "analysis_version",
+    "bpm",
+    "beat_clarity",
+    "lufs",
+    "lra",
+    "centroid",
+    "rolloff",
+    "flatness",
+    "flux_mean",
+    "bass_ratio",
+    "mid_ratio",
+    "treble_ratio",
+    "energy",
+    "brightness",
+    "groove",
+    "onset_density",
+    "crest_factor",
+    "acousticness",
+    "vocalness",
+    "dynamic_variance",
+    "key_name",
+    "key_mode",
+    "camelot",
+    "key_strength",
+    "mfcc_json",
+)
+
+
+def export_analysis_bundle(
+    conn: sqlite3.Connection,
+    output_target: Any,
+    min_version: int = 1,
+) -> int:
+    """Export ONLY analyzed acoustic feature rows as gzipped JSONL (path or binary stream)."""
+    cols_sql = ", ".join(_ANALYSIS_SYNC_COLS)
+    rows = conn.execute(
+        f"SELECT {cols_sql} FROM tracks WHERE analyzed = 1 AND analysis_version >= ? ORDER BY path",
+        (int(min_version),),
+    )
+
+    def _write_to_gz(gz_fh: Any) -> int:
+        cnt = 0
+        for r in rows:
+            rec = {k: r[k] for k in _ANALYSIS_SYNC_COLS}
+            gz_fh.write((json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+            cnt += 1
+        return cnt
+
+    if isinstance(output_target, (str, os.PathLike)):
+        out_path = os.path.abspath(str(output_target))
+        os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+        with gzip.open(out_path, "wb", compresslevel=6) as gz_fh:
+            return _write_to_gz(gz_fh)
+    with gzip.GzipFile(fileobj=output_target, mode="wb", compresslevel=6) as gz_fh:
+        return _write_to_gz(gz_fh)
+
+
+def import_analysis_bundle(
+    conn: sqlite3.Connection,
+    input_source: Any,
+    from_prefix: str = "",
+    to_prefix: str = "",
+    force: bool = False,
+) -> Dict[str, int]:
+    """Safely merge acoustic features into existing `tracks` rows without touching users/stars/playlists/history."""
+    existing: Dict[str, Tuple[int, int]] = {
+        r["path"]: (int(r["analyzed"] or 0), int(r["analysis_version"] or 0))
+        for r in conn.execute("SELECT path, analyzed, analysis_version FROM tracks")
+    }
+
+    update_cols = [c for c in _ANALYSIS_SYNC_COLS if c not in ("path", "size")]
+    set_sql = ", ".join(f"{c}=?" for c in update_cols)
+    update_sql = f"UPDATE tracks SET {set_sql} WHERE path=?"
+
+    read_count = 0
+    updated_count = 0
+    skipped_existing = 0
+    unmatched_count = 0
+    batch: List[Tuple[Any, ...]] = []
+
+    def _process_stream(fh: Any) -> None:
+        nonlocal read_count, updated_count, skipped_existing, unmatched_count
+        for raw_line in fh:
+            line = raw_line.decode("utf-8", "replace").strip() if isinstance(raw_line, (bytes, bytearray)) else str(raw_line).strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            read_count += 1
+            p = str(rec.get("path") or "")
+            if from_prefix and p.startswith(from_prefix):
+                p = to_prefix + p[len(from_prefix):]
+            if p not in existing:
+                unmatched_count += 1
+                continue
+            cur_an, cur_ver = existing[p]
+            inc_ver = int(rec.get("analysis_version") or 1)
+            if not force and cur_an == 1 and cur_ver >= inc_ver:
+                skipped_existing += 1
+                continue
+            vals = tuple(rec.get(c) for c in update_cols) + (p,)
+            batch.append(vals)
+            existing[p] = (1, inc_ver)
+            updated_count += 1
+            if len(batch) >= 500:
+                conn.executemany(update_sql, batch)
+                conn.commit()
+                batch.clear()
+
+    if isinstance(input_source, (str, os.PathLike)):
+        in_path = str(input_source)
+        with open(in_path, "rb") as raw_fh:
+            magic = raw_fh.read(2)
+            raw_fh.seek(0)
+            if magic == b"\x1f\x8b":
+                with gzip.GzipFile(fileobj=raw_fh, mode="rb") as gz_fh:
+                    _process_stream(gz_fh)
+            else:
+                _process_stream(raw_fh)
+    else:
+        with gzip.GzipFile(fileobj=input_source, mode="rb") as gz_fh:
+            _process_stream(gz_fh)
+
+    if batch:
+        conn.executemany(update_sql, batch)
+        conn.commit()
+        batch.clear()
+
+    return {
+        "read": read_count,
+        "updated": updated_count,
+        "skipped_up_to_date": skipped_existing,
+        "unmatched": unmatched_count,
     }

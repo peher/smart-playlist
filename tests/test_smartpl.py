@@ -735,6 +735,104 @@ def main() -> None:
             except urllib.error.HTTPError as he:
                 assert he.code == 401
 
+            # 8b. New features: PWA, Auto-DJ Radio, Quick Mix, Smart Playlists, Collaborative Playlists,
+            #     Lyrics (embedded USLT), Personal Stats (Wrapped), and Admin Library Audit
+            with urllib.request.urlopen(f"{burl}/manifest.json") as r_man:
+                assert r_man.status == 200
+                man = json.loads(r_man.read().decode("utf-8"))
+                assert man["display"] == "standalone" and any(i["src"] == "/icon-192.png" for i in man["icons"])
+            with urllib.request.urlopen(f"{burl}/sw.js") as r_sw:
+                assert r_sw.status == 200 and b"smartpl-static" in r_sw.read()
+            with urllib.request.urlopen(f"{burl}/icon-192.png") as r_ic:
+                assert r_ic.status == 200 and len(r_ic.read()) > 100
+
+            # Auto-DJ / Radio infinie
+            rad_res = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/radio/next",
+                data=json.dumps({"path": gm_path, "exclude_paths": [gm_path], "limit": 2}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert len(rad_res["tracks"]) == 2 and all(t["path"] != gm_path for t in rad_res["tracks"]), rad_res
+
+            # 1-Click Quick Mixes
+            for mk in ("calme", "energique", "favorites", "forgotten", "recent_added"):
+                qm = json.loads(op_alice.open(f"{burl}/api/quick-mix?kind={mk}&count=5").read().decode("utf-8"))
+                assert "tracks" in qm and len(qm["tracks"]) >= 1, (mk, qm)
+
+            # Smart Playlist (dynamic rules + live evaluation + ZIP download + reject static add)
+            sm_pl = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/playlists/smart",
+                data=json.dumps({
+                    "name": "Alice Smart Favoris",
+                    "is_public": True,
+                    "rules": {"source": "starred", "order": "flow", "limit": 20},
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert sm_pl["is_smart"] is True and sm_pl["track_count"] == 1
+            sm_det = json.loads(op_alice.open(f"{burl}/api/playlists/{sm_pl['id']}").read().decode("utf-8"))
+            assert sm_det["playlist"]["is_smart"] is True and sm_det["tracks"][0]["path"] == gm_path
+            with op_alice.open(f"{burl}/api/playlists/{sm_pl['id']}/download") as r_smzip:
+                assert r_smzip.status == 200 and r_smzip.headers.get("Content-Type") == "application/zip"
+                with _zipfile.ZipFile(_io.BytesIO(r_smzip.read()), "r") as zf:
+                    assert zf.testzip() is None and any(n.endswith(".mp3") for n in zf.namelist())
+            try:
+                op_alice.open(urllib.request.Request(
+                    f"{burl}/api/playlists/{sm_pl['id']}/tracks/add",
+                    data=json.dumps({"track_paths": [gm_path]}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                ))
+                assert False, "Adding static tracks to smart playlist should return 400"
+            except urllib.error.HTTPError as he:
+                assert he.code == 400
+            op_alice.open(urllib.request.Request(f"{burl}/api/playlists/{sm_pl['id']}", method="DELETE"))
+
+            # Collaborative Playlists: re-login Bob, verify 403 before collab -> 200 after collab -> 403 on delete
+            op_bob = make_client("bob", "bobpass")
+            op_alice.open(urllib.request.Request(
+                f"{burl}/api/playlists/{priv_pl['id']}/collaborative",
+                data=json.dumps({"is_collaborative": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ))
+            bob_add = json.loads(op_bob.open(urllib.request.Request(
+                f"{burl}/api/playlists/{priv_pl['id']}/tracks/add",
+                data=json.dumps({"track_paths": [by_title["Bass Pulse"].path]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert bob_add["added"] == 1 and bob_add["track_count"] == 2
+            try:
+                op_bob.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
+                assert False, "Bob must still get 403 deleting collaborative playlist owned by Alice"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+
+            # Embedded Lyrics (USLT tag)
+            from mutagen.id3 import ID3 as _ID3, USLT as _USLT
+            _id3 = _ID3(gm_path)
+            _id3.add(_USLT(encoding=3, lang="eng", desc="", text="Around the world\nGroove Machine tonight"))
+            _id3.save(gm_path)
+            lyr = json.loads(op_alice.open(f"{burl}/api/lyrics?path={urllib.parse.quote(gm_path)}").read().decode("utf-8"))
+            assert lyr["found"] is True and lyr["source"] == "tags" and "Groove Machine tonight" in lyr["plain"], lyr
+
+            # Personal Stats ("Wrapped")
+            pstats = json.loads(op_alice.open(f"{burl}/api/stats/personal?period=all").read().decode("utf-8"))
+            assert pstats["total_plays"] >= 1 and pstats["top_artists"][0]["artist"] == "Daft Punk", pstats
+            assert pstats["top_tracks"][0]["title"] == "Groove Machine" and pstats["profile"]["avg_bpm"] > 0
+
+            # Admin Audit (403 for user, 200 for admin)
+            try:
+                op_alice.open(f"{burl}/api/admin/audit")
+                assert False, "Non-admin should get 403 on /api/admin/audit"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+            audit = json.loads(op_pat.open(f"{burl}/api/admin/audit").read().decode("utf-8"))
+            assert audit["total_tracks"] == 8 and "duplicates" in audit and "missing_covers" in audit and "tag_issues" in audit
+
             # Clean up private playlist
             op_alice.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
 
@@ -867,6 +965,25 @@ def main() -> None:
         # CLI play logs check
         p_plays = subprocess.run(base_cmd + ["plays", "--limit", "10"], capture_output=True, text=True, check=True)
         assert "Journal des écoutes" in p_plays.stdout and "Groove Machine" in p_plays.stdout and "DSub" in p_plays.stdout
+
+        # CLI sync-analysis export -> import into a second DB preserving users/stars/playlists
+        from smartpl_lib.auth import list_users as _list_users
+        sync_bundle = os.path.join(tmp, "analysis_sync.jsonl.gz")
+        subprocess.run(base_cmd + ["sync-analysis", "export", "-o", sync_bundle], capture_output=True, text=True, check=True)
+        assert os.path.isfile(sync_bundle) and os.path.getsize(sync_bundle) > 100
+        db2_path = os.path.join(tmp, "remote_sim.db")
+        base_cmd2 = [sys.executable, os.path.join(ROOT_DIR, "smartpl"), "--library", lib, "--db", db2_path]
+        subprocess.run(base_cmd2 + ["index", "--tags-only"], capture_output=True, text=True, check=True)
+        subprocess.run(base_cmd2 + ["user", "add", "remoteuser", "--password", "remotepw"], capture_output=True, text=True, check=True)
+        c2 = open_db(db2_path)
+        assert get_stats(c2)["analyzed"] == 0
+        c2.close()
+        p_imp = subprocess.run(base_cmd2 + ["sync-analysis", "import", sync_bundle], capture_output=True, text=True, check=True)
+        assert "mise(s) à jour" in p_imp.stdout
+        c2 = open_db(db2_path)
+        assert get_stats(c2)["analyzed"] == 8 and get_stats(c2)["analyzed_v2"] == 8
+        assert len(_list_users(c2)) == 1 and _list_users(c2)[0].username == "remoteuser"
+        c2.close()
 
         # Disable/delete user CLI check
         subprocess.run(base_cmd + ["user", "disable", "bob"], capture_output=True, text=True, check=True)
