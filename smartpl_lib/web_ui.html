@@ -414,6 +414,98 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; margin-bottom: 14px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
 }
+.room-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 600; cursor: pointer;
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+  transition: border-color 0.15s, background 0.15s;
+}
+.room-pill:hover { border-color: var(--accent); color: var(--accent); }
+.room-pill.has-rooms { border-color: color-mix(in srgb, var(--accent2) 55%, var(--border)); }
+.room-pill.in-room {
+  background: color-mix(in srgb, var(--green) 16%, var(--surface2));
+  border-color: var(--green); color: var(--green);
+}
+.room-pill.live-host {
+  background: color-mix(in srgb, var(--red) 16%, var(--surface2));
+  border-color: var(--red); color: var(--red);
+}
+.room-unread {
+  background: var(--accent); color: #fff; border-radius: 999px;
+  padding: 0 6px; font-size: 0.7rem; font-weight: 700; min-width: 17px; text-align: center;
+}
+.btn.live-on {
+  background: color-mix(in srgb, var(--red) 20%, var(--surface2));
+  border-color: var(--red); color: var(--red); font-weight: 700;
+}
+.room-drawer {
+  position: fixed; top: 58px; right: 0; bottom: 72px; width: min(430px, 96vw); z-index: 145;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: -8px 0 28px rgba(0,0,0,0.42);
+  display: none; flex-direction: column;
+}
+.room-drawer.open { display: flex; }
+.room-head {
+  padding: 12px 14px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.room-body { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.room-card {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 7px;
+}
+.room-card.live-card { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
+.room-mode-badge {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 700;
+  padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+}
+.room-mode-badge.broadcast { color: var(--red); border-color: color-mix(in srgb, var(--red) 50%, var(--border)); }
+.room-mode-badge.dj { color: var(--accent2); border-color: color-mix(in srgb, var(--accent2) 50%, var(--border)); }
+.room-mode-badge.open { color: var(--green); border-color: color-mix(in srgb, var(--green) 50%, var(--border)); }
+.room-members { display: flex; gap: 5px; flex-wrap: wrap; }
+.room-member-pill {
+  font-size: 0.74rem; padding: 2px 8px; border-radius: 999px;
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+}
+.room-member-pill.host { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.room-sync-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 7px 10px; border-radius: 8px; font-size: 0.78rem;
+  background: var(--surface2); border: 1px solid var(--border);
+}
+.room-autoplay-banner {
+  background: color-mix(in srgb, var(--orange) 18%, var(--surface2));
+  border: 1px solid var(--orange); border-radius: 9px; padding: 10px 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.83rem;
+}
+.room-chat-wrap { flex: 1; min-height: 220px; display: flex; flex-direction: column; gap: 8px; }
+.room-chat-feed {
+  flex: 1; min-height: 160px; max-height: 46vh; overflow-y: auto;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px; display: flex; flex-direction: column; gap: 6px;
+}
+.room-msg { font-size: 0.84rem; line-height: 1.4; word-break: break-word; }
+.room-msg .who { font-weight: 700; color: var(--accent); margin-right: 5px; }
+.room-msg .ts { font-size: 0.7rem; color: var(--muted); margin-left: 6px; }
+.room-msg.sys { font-size: 0.76rem; color: var(--muted); font-style: italic; text-align: center; padding: 2px 0; }
+.room-msg.react {
+  display: inline-flex; align-items: center; gap: 5px; align-self: flex-start;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 999px;
+  padding: 2px 9px; font-size: 0.8rem;
+}
+.room-react-bar { display: flex; gap: 5px; flex-wrap: wrap; }
+.room-react-btn {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 999px;
+  padding: 3px 9px; cursor: pointer; font-size: 0.95rem; transition: transform 0.1s, border-color 0.1s;
+}
+.room-react-btn:hover { transform: scale(1.12); border-color: var(--accent); }
+.room-chat-form { display: flex; gap: 6px; }
+.room-chat-form input { flex: 1; min-width: 0; }
+.room-q-row {
+  display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface2); font-size: 0.82rem;
+}
+.room-q-row.cur { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); }
+.np-item.room-np { border-color: color-mix(in srgb, var(--accent2) 55%, var(--border)); }
 @media (max-width: 720px) {
   .gsearch-wrap { order: 3; max-width: 100%; flex-basis: 100%; }
   header { padding: 8px 12px; gap: 8px; }
@@ -462,6 +554,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
       <div class="gsearch-drop" id="globalSearchDrop"></div>
     </div>
     <button class="np-pill" id="npPill" title="Voir qui écoute quoi en ce moment"><span class="np-dot"></span><span id="npPillTxt">En écoute</span></button>
+    <button class="room-pill" id="roomsPillBtn" title="Salons d'écoute commune &amp; diffusion en direct">📻 <span id="roomsPillTxt">Salons</span><span class="room-unread" id="roomsUnread" style="display:none">0</span></button>
     <span class="pill" id="statusPill">Chargement…</span>
     <div class="menu-wrap" id="menuWrap">
       <button class="btn sm" id="menuBtn" title="Menu &amp; paramètres">⚙ Menu ▾</button>
@@ -802,6 +895,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     <button class="btn sm" id="plFavBtn" title="Ajouter / retirer des favoris" style="display:none">♡</button>
     <button class="btn sm" id="plAddPlBtn" title="Ajouter ce morceau à une playlist">+PL</button>
     <a class="btn sm" id="plDlBtn" download title="Télécharger ce morceau (MP3)" style="display:none">↓</a>
+    <button class="btn sm" id="plBroadcastBtn" title="Diffuser mon écoute en direct (les autres peuvent rejoindre sans modifier)">📡</button>
     <button class="btn sm" id="plLyricsBtn" title="Afficher les paroles">🎤</button>
     <button class="btn sm" id="plQueueBtn" title="Afficher la file de lecture">File (0)</button>
     <div class="pop-wrap" id="audioOptsWrap">
@@ -843,6 +937,20 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     </div>
   </div>
   <div class="lyrics-body" id="lyricsBody"><div style="color:var(--muted)">Lancez un morceau pour afficher ses paroles.</div></div>
+</aside>
+
+<aside class="room-drawer" id="roomDrawer">
+  <div class="room-head">
+    <div style="min-width:0">
+      <div style="font-weight:700;font-size:0.95rem" id="roomDrawerTitle">📻 Écoute commune</div>
+      <div style="font-size:0.76rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="roomDrawerSub">Salons synchronisés &amp; diffusion en direct</div>
+    </div>
+    <div style="display:flex;gap:6px;flex-shrink:0">
+      <button class="btn sm" id="roomRefreshBtn" title="Actualiser les salons">↻</button>
+      <button class="btn sm" id="roomCloseBtn" title="Fermer le panneau">✕</button>
+    </div>
+  </div>
+  <div class="room-body" id="roomDrawerBody"></div>
 </aside>
 
 <div class="modal-bg" id="queueModalBg">
@@ -969,6 +1077,23 @@ function updateQueueBadge() {
 
 function playQueue(tracks, index = 0, seekSec = 0) {
   if (!tracks || !tracks.length) return;
+  if (STATE.activeRoom) {
+    if (STATE.activeRoom.permissions && STATE.activeRoom.permissions.can_control) {
+      STATE.queue = [...tracks];
+      STATE.queueIdx = Math.max(0, Math.min(index, STATE.queue.length - 1));
+      updateQueueBadge();
+      startCurrentTrack({ seekSec });
+      _pushRoomState('sync_full', {
+        track_paths: tracks.map(t => t.path),
+        index: STATE.queueIdx,
+        position: seekSec || 0,
+        is_playing: true,
+      });
+      return;
+    }
+    leaveListeningRoom({ silent: true });
+    toast('Salon quitté — reprise de votre lecture personnelle.');
+  }
   STATE.queue = [...tracks];
   STATE.queueIdx = Math.max(0, Math.min(index, STATE.queue.length - 1));
   updateQueueBadge();
@@ -977,6 +1102,16 @@ function playQueue(tracks, index = 0, seekSec = 0) {
 
 function addToQueue(track) {
   if (!track) return;
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_add_queue) {
+      toast('Ce salon est en diffusion seule : seul l\'hôte peut modifier la file.', true);
+      return;
+    }
+    _pushRoomQueue('add', { track_paths: [track.path] }).then(ok => {
+      if (ok) toast(`📻 Ajouté au salon : ${track.artist} — ${track.title}`);
+    });
+    return;
+  }
   if (STATE.queueIdx < 0 || !STATE.queue.length) {
     playQueue([track], 0);
     toast(`Lecture démarrée : ${track.artist} — ${track.title}`);
@@ -990,6 +1125,16 @@ function addToQueue(track) {
 
 function playNext(track) {
   if (!track) return;
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_add_queue) {
+      toast('Ce salon est en diffusion seule : seul l\'hôte peut modifier la file.', true);
+      return;
+    }
+    _pushRoomQueue('play_next', { track_paths: [track.path] }).then(ok => {
+      if (ok) toast(`📻 Lire ensuite dans le salon : ${track.artist} — ${track.title}`);
+    });
+    return;
+  }
   if (STATE.queueIdx < 0 || !STATE.queue.length) {
     playQueue([track], 0);
     toast(`Lecture démarrée : ${track.artist} — ${track.title}`);
@@ -1004,6 +1149,16 @@ function playNext(track) {
 
 function playNextMany(tracks, label = '') {
   if (!tracks || !tracks.length) return;
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_add_queue) {
+      toast('Ce salon est en diffusion seule : seul l\'hôte peut modifier la file.', true);
+      return;
+    }
+    _pushRoomQueue('play_next', { track_paths: tracks.map(t => t.path) }).then(ok => {
+      if (ok) toast(`📻 ${tracks.length} titre(s) ajouté(s) au salon${label ? ` (${label})` : ''}.`);
+    });
+    return;
+  }
   if (STATE.queueIdx < 0 || !STATE.queue.length) {
     playQueue(tracks, 0);
     return;
@@ -1016,6 +1171,14 @@ function playNextMany(tracks, label = '') {
 
 function moveInQueue(fromIdx, toIdx) {
   if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= STATE.queue.length || toIdx >= STATE.queue.length) return;
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control) {
+      toast('Seul l\'hôte peut réordonner la file de ce salon.', true);
+      return;
+    }
+    _pushRoomQueue('move', { index: fromIdx, to_index: toIdx });
+    return;
+  }
   const [item] = STATE.queue.splice(fromIdx, 1);
   STATE.queue.splice(toIdx, 0, item);
   if (STATE.queueIdx === fromIdx) STATE.queueIdx = toIdx;
@@ -1028,7 +1191,7 @@ function moveInQueue(fromIdx, toIdx) {
 function renderQueueModal() {
   const rows = STATE.queue.map((t, i) => `<tr class="${i === STATE.queueIdx ? 'playing' : ''}" draggable="true" data-qi="${i}">
     <td><span class="q-drag" title="Glisser pour réordonner">⠿</span></td>
-    <td><button class="btn sm play-btn" onclick="STATE.queueIdx=${i};startCurrentTrack();renderQueueModal()" title="Écouter">▶</button></td>
+    <td><button class="btn sm play-btn" onclick="jumpInQueue(${i})" title="Écouter">▶</button></td>
     <td class="num">${i + 1}</td>
     <td><b>${esc(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
@@ -1072,6 +1235,9 @@ function renderQueueModal() {
   });
   const shBtn = $('#qShuffleUpcomingBtn');
   if (shBtn) shBtn.addEventListener('click', () => {
+    if (STATE.activeRoom && (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control)) {
+      return toast('Seul l\'hôte peut réordonner la file de ce salon.', true);
+    }
     if (STATE.queue.length - STATE.queueIdx <= 2) return;
     const head = STATE.queue.slice(0, STATE.queueIdx + 1);
     const tail = STATE.queue.slice(STATE.queueIdx + 1);
@@ -1080,6 +1246,14 @@ function renderQueueModal() {
       [tail[i], tail[j]] = [tail[j], tail[i]];
     }
     STATE.queue = head.concat(tail);
+    if (STATE.activeRoom) {
+      _pushRoomState('sync_full', {
+        track_paths: STATE.queue.map(t => t.path),
+        index: STATE.queueIdx,
+        position: audioEl.currentTime || 0,
+        is_playing: Boolean(STATE.activeRoom.is_playing),
+      });
+    }
     renderQueueModal();
     toast('Titres à venir mélangés.');
   });
@@ -1099,6 +1273,14 @@ function renderQueueModal() {
   });
   const clearBtn = $('#qClearBtn');
   if (clearBtn) clearBtn.addEventListener('click', () => {
+    if (STATE.activeRoom) {
+      if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control) {
+        return toast('Seul l\'hôte peut vider la file de ce salon.', true);
+      }
+      _pushRoomQueue('clear', {});
+      $('#queueModalBg').classList.remove('open');
+      return;
+    }
     _cancelCrossfade();
     STATE.queue = []; STATE.queueIdx = -1;
     audioEl.pause(); audioEl.removeAttribute('src'); audioEl.load();
@@ -1108,7 +1290,27 @@ function renderQueueModal() {
   });
 }
 
+function jumpInQueue(idx) {
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control) {
+      return toast('Piloté par l\'hôte du salon.', true);
+    }
+    _pushRoomState('jump', { index: idx, position: 0, is_playing: true });
+    return;
+  }
+  STATE.queueIdx = idx;
+  startCurrentTrack();
+  renderQueueModal();
+}
+
 function removeFromQueue(idx) {
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control) {
+      return toast('Seul l\'hôte peut retirer des titres de ce salon.', true);
+    }
+    _pushRoomQueue('remove', { index: idx });
+    return;
+  }
   STATE.queue.splice(idx, 1);
   if (!STATE.queue.length) {
     _cancelCrossfade();
@@ -1330,13 +1532,54 @@ function highlightPlayingRows() {
 }
 
 function _bindDeckEvents(deck) {
-  deck.addEventListener('play', () => { if (deck === audioEl) $('#plPlayPauseBtn').textContent = '⏸'; });
+  deck.addEventListener('play', () => {
+    if (deck !== audioEl) return;
+    $('#plPlayPauseBtn').textContent = '⏸';
+    if (STATE.activeRoom && !_roomSyncingAudio) {
+      if (STATE.activeRoom.permissions && STATE.activeRoom.permissions.can_control) {
+        if (!STATE.activeRoom.is_playing) {
+          _pushRoomState('play', { position: deck.currentTime || 0 });
+        }
+      } else {
+        STATE.roomAutoplayBlocked = false;
+        _syncAudioToRoom(STATE.activeRoom, true);
+      }
+    }
+  });
   deck.addEventListener('playing', () => { if (deck === audioEl) STATE.audioErrStreak = 0; });
-  deck.addEventListener('pause', () => { if (deck === audioEl) $('#plPlayPauseBtn').textContent = '▶'; });
+  deck.addEventListener('pause', () => {
+    if (deck !== audioEl) return;
+    $('#plPlayPauseBtn').textContent = '▶';
+    if (STATE.activeRoom && !_roomSyncingAudio && !deck.ended) {
+      if (STATE.activeRoom.permissions && STATE.activeRoom.permissions.can_control) {
+        if (STATE.activeRoom.is_playing) {
+          _pushRoomState('pause', { position: deck.currentTime || 0 });
+        }
+      } else if (STATE.activeRoom.is_playing) {
+        STATE.roomAutoplayBlocked = true;
+        if (STATE.roomDrawerOpen) renderRoomDrawer();
+      }
+    }
+  });
+  deck.addEventListener('seeked', () => {
+    if (deck !== audioEl || !STATE.activeRoom || _roomSyncingAudio) return;
+    const target = _computeRoomTargetPos(STATE.activeRoom);
+    if (STATE.activeRoom.permissions && STATE.activeRoom.permissions.can_control) {
+      if (Math.abs((deck.currentTime || 0) - target) > 1.2) {
+        _pushRoomState('seek', { position: deck.currentTime || 0 });
+      }
+    } else if (Math.abs((deck.currentTime || 0) - target) > 1.5) {
+      _roomSyncingAudio = true;
+      try { deck.currentTime = Math.max(0, target); } catch {}
+      setTimeout(() => { _roomSyncingAudio = false; }, 120);
+      toast('Lecture synchronisée avec le salon.');
+    }
+  });
   deck.addEventListener('timeupdate', () => {
     if (deck !== audioEl) return;
     if (STATE.lyricsOpen && STATE.lyricsLines.length) syncLyricsHighlight(deck.currentTime);
     if (
+      !STATE.activeRoom &&
       STATE.crossfadeSec > 0 &&
       !_xfading &&
       STATE.sleepMode !== 'track' &&
@@ -1354,14 +1597,15 @@ function _bindDeckEvents(deck) {
     const cur = STATE.queue[STATE.queueIdx];
     const label = cur ? `${cur.artist || '?'} — ${cur.title || '?'}` : 'ce morceau';
     toast(`Impossible de lire « ${label} » (fichier vide ou illisible).`, true);
+    if (STATE.activeRoom && (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control)) return;
     STATE.audioErrStreak = (STATE.audioErrStreak || 0) + 1;
     if (STATE.audioErrStreak < 3) {
       const nxt = nextTrackIndex();
       if (nxt >= 0) {
         setTimeout(() => {
           if (STATE.queue[STATE.queueIdx] === cur) {
-            STATE.queueIdx = nxt;
-            startCurrentTrack();
+            if (STATE.activeRoom) _pushRoomState('next', {});
+            else { STATE.queueIdx = nxt; startCurrentTrack(); }
           }
         }, 900);
       }
@@ -1369,6 +1613,14 @@ function _bindDeckEvents(deck) {
   });
   deck.addEventListener('ended', async () => {
     if (deck !== audioEl || _xfading) return;
+    if (STATE.activeRoom) {
+      if (STATE.activeRoom.permissions && STATE.activeRoom.permissions.can_control) {
+        if (STATE.activeRoom.current_index + 1 < (STATE.activeRoom.queue || []).length) {
+          _pushRoomState('next', {});
+        }
+      }
+      return;
+    }
     if (STATE.sleepMode === 'track') {
       setSleepTimer('0');
       toast('🌙 Minuterie de sommeil : lecture arrêtée à la fin du titre.');
@@ -1387,11 +1639,27 @@ _bindDeckEvents(deckA);
 _bindDeckEvents(deckB);
 
 $('#plPlayPauseBtn').addEventListener('click', () => {
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control) {
+      toast('Piloté par l\'hôte du salon.');
+      return;
+    }
+    _pushRoomState(STATE.activeRoom.is_playing ? 'pause' : 'play', { position: audioEl.currentTime || 0 });
+    return;
+  }
   if (!audioEl.src) return;
   if (audioEl.paused) audioEl.play().catch(() => {});
   else audioEl.pause();
 });
 $('#plPrevBtn').addEventListener('click', () => {
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control) {
+      toast('Piloté par l\'hôte du salon.');
+      return;
+    }
+    _pushRoomState('prev', {});
+    return;
+  }
   if (audioEl.currentTime > 3) { audioEl.currentTime = 0; return; }
   if (STATE.shuffle && STATE.shuffleHistory.length > 1) {
     STATE.shuffleHistory.pop();
@@ -1402,6 +1670,14 @@ $('#plPrevBtn').addEventListener('click', () => {
   if (STATE.queueIdx > 0) { STATE.queueIdx--; startCurrentTrack(); }
 });
 $('#plNextBtn').addEventListener('click', async () => {
+  if (STATE.activeRoom) {
+    if (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control) {
+      toast('Piloté par l\'hôte du salon.');
+      return;
+    }
+    _pushRoomState('next', {});
+    return;
+  }
   const nxt = nextTrackIndex();
   if (nxt >= 0) { STATE.queueIdx = nxt; startCurrentTrack(); }
   else if (STATE.autoDj) { await ensureAutoDjTracks(true); }
@@ -1593,6 +1869,7 @@ async function loadLyricsForCurrent(refresh = false) {
 
 $('#plLyricsBtn').addEventListener('click', () => {
   STATE.lyricsOpen = !STATE.lyricsOpen;
+  if (STATE.lyricsOpen && STATE.roomDrawerOpen) closeRoomDrawer();
   $('#lyricsDrawer').classList.toggle('open', STATE.lyricsOpen);
   $('#plLyricsBtn').classList.toggle('active-tog', STATE.lyricsOpen);
   if (STATE.lyricsOpen) loadLyricsForCurrent(false);
@@ -1630,6 +1907,10 @@ $('#plSimNowBtn').addEventListener('click', () => {
   if (cur) openSimilarModal(cur.path);
 });
 $('#plCloseBtn').addEventListener('click', () => {
+  if (STATE.activeRoom) {
+    const isPersonalHost = Boolean(STATE.activeRoom.is_personal && STATE.activeRoom.permissions && STATE.activeRoom.permissions.is_host);
+    leaveListeningRoom({ silent: true, closeIfHost: isPersonalHost });
+  }
   _cancelCrossfade();
   audioEl.pause();
   audioEl.removeAttribute('src');
@@ -3252,18 +3533,46 @@ async function loadNowPlaying() {
   try {
     const data = await api('/api/now-playing');
     const entries = data.entries || [];
+    const roomsList = data.rooms || [];
     STATE.nowPlaying = entries;
+    STATE.roomsList = roomsList;
+    STATE.myPersonalRoomId = data.my_personal_room_id || null;
+    updateRoomsHeaderUI();
+    if (STATE.roomDrawerOpen && !STATE.activeRoom) renderRoomDrawer();
+
     const pill = $('#npPill');
     const banner = $('#npBanner');
-    if (!entries.length) {
+    if (!entries.length && !roomsList.length) {
       pill.classList.remove('open');
       banner.classList.remove('open');
       return;
     }
     pill.classList.add('open');
-    $('#npPillTxt').textContent = `${entries.length} en écoute`;
+    const totalCount = entries.length + roomsList.length;
+    $('#npPillTxt').textContent = roomsList.length
+      ? `${entries.length} en écoute • ${roomsList.length} salon${roomsList.length > 1 ? 's' : ''}`
+      : `${entries.length} en écoute`;
     if (!STATE.npBannerHidden) banner.classList.add('open');
-    $('#npList').innerHTML = entries.map((e, i) => {
+
+    const roomCards = roomsList.map(r => {
+      const t = r.current_track;
+      const covHtml = t ? `<img src="/api/cover?path=${encodeURIComponent(t.path)}&size=120" alt="" onerror="this.remove()">` : '📻';
+      const modeLbl = roomModeLabel(r.mode, r.is_personal);
+      const isMine = STATE.activeRoom && STATE.activeRoom.id === r.id;
+      return `<div class="np-item room-np">
+        <div class="np-cov">${covHtml}</div>
+        <div class="np-info">
+          <div class="np-who"><span>${esc(r.name)}</span> <span class="room-mode-badge ${esc(r.mode)}">${modeLbl}</span> <span class="np-cli">• 👥 ${r.listener_count}</span></div>
+          <div class="np-track">${t ? esc(t.title) : '<span style="color:var(--muted)">File vide</span>'}</div>
+          <div class="np-sub">${t ? `${esc(t.artist)}${t.album ? ' — ' + esc(t.album) : ''}` : `Hôte : ${esc(r.host_display_name)}`}</div>
+        </div>
+        <span class="row-actions">
+          <button class="btn sm ${isMine ? '' : 'primary'}" onclick="${isMine ? 'openRoomDrawer()' : `joinListeningRoom('${encArg(r.id)}', { openDrawer: true })`}" title="${isMine ? 'Ouvrir le salon' : 'Rejoindre ce salon synchronisé'}">${isMine ? '📻 Ouvrir' : '📻 Rejoindre'}</button>
+        </span>
+      </div>`;
+    }).join('');
+
+    const npCards = entries.map((e, i) => {
       const t = e.track;
       const covUrl = `/api/cover?path=${encodeURIComponent(t.path)}&size=120`;
       const who = e.display_name || e.username;
@@ -3280,12 +3589,14 @@ async function loadNowPlaying() {
         </span>
       </div>`;
     }).join('');
+
+    $('#npList').innerHTML = roomCards + npCards;
   } catch {}
 }
 
 $('#npPill').addEventListener('click', () => {
   STATE.npBannerHidden = false;
-  if (STATE.nowPlaying.length) {
+  if (STATE.nowPlaying.length || (STATE.roomsList && STATE.roomsList.length)) {
     $('#npBanner').classList.add('open');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -3523,6 +3834,11 @@ function applyHashRoute() {
   if (parts[0] === 'stats') {
     $$('nav button').find(b => b.dataset.tab === 'library').click();
     openLibraryView('stats');
+    return true;
+  }
+  if (parts[0] === 'room' && parts[1]) {
+    const rid = decodeURIComponent(parts[1]);
+    joinListeningRoom(rid, { openDrawer: true });
     return true;
   }
   return false;
@@ -3865,6 +4181,890 @@ $('#pwaInstallBtn').addEventListener('click', async () => {
   try { await _deferredPwaPrompt.userChoice; } catch {}
   _deferredPwaPrompt = null;
   $('#pwaInstallBtn').style.display = 'none';
+});
+
+// --- Synchronized Listening Rooms, Personal Broadcast & Lightweight Chat ---
+STATE.roomsList = [];
+STATE.myPersonalRoomId = null;
+STATE.activeRoom = null;
+STATE.roomDrawerOpen = false;
+STATE.roomTab = 'chat';
+STATE.roomClockOffsetMs = 0;
+STATE.roomClockSamples = 0;
+STATE.roomUnread = 0;
+STATE.roomLastSeenSeq = 0;
+STATE.roomAutoplayBlocked = false;
+STATE.roomDriftMs = 0;
+
+let _roomSyncingAudio = false;
+let _roomPollAbort = null;
+let _roomPollRunId = 0;
+let _roomSyncTimer = null;
+let _roomAudioPath = '';
+let _roomRenderedKey = '';
+
+const ROOM_REACTIONS = ['🔥', '❤️', '🕺', '👏', '🤯', '🎧'];
+
+function roomModeLabel(mode, isPersonal = false) {
+  if (isPersonal || mode === 'broadcast') return isPersonal ? '📡 En direct (lecture seule)' : '📡 Diffusion seule';
+  if (mode === 'dj') return '🎧 DJ + Jukebox';
+  return '🤝 Collaboratif';
+}
+
+function _recordClockOffset(serverTsSec, t0Ms, t1Ms) {
+  if (!serverTsSec) return;
+  const rtt = Math.max(0, t1Ms - t0Ms);
+  const estServerNowMs = serverTsSec * 1000 + rtt / 2;
+  const sample = estServerNowMs - t1Ms;
+  if (STATE.roomClockSamples === 0) {
+    STATE.roomClockOffsetMs = sample;
+  } else {
+    const alpha = rtt < 250 ? 0.35 : 0.15;
+    STATE.roomClockOffsetMs = STATE.roomClockOffsetMs * (1 - alpha) + sample * alpha;
+  }
+  STATE.roomClockSamples++;
+}
+
+function _computeRoomTargetPos(room) {
+  if (!room || !room.current_track) return 0;
+  let pos = Number(room.position_at_ref || 0);
+  if (room.is_playing) {
+    const serverNowSec = (Date.now() + STATE.roomClockOffsetMs) / 1000;
+    pos += Math.max(0, serverNowSec - Number(room.ref_ts || serverNowSec));
+  }
+  const dur = Number(room.current_track.duration || 0);
+  if (dur > 0) pos = Math.min(pos, dur);
+  return Math.max(0, pos);
+}
+
+function updateRoomsHeaderUI() {
+  const pill = $('#roomsPillBtn');
+  const txt = $('#roomsPillTxt');
+  const unread = $('#roomsUnread');
+  const bcBtn = $('#plBroadcastBtn');
+  const roomsCnt = (STATE.roomsList || []).length;
+  const active = STATE.activeRoom;
+  const isPersonalHost = Boolean(active && active.is_personal && active.permissions && active.permissions.is_host);
+
+  pill.classList.toggle('has-rooms', roomsCnt > 0 && !active);
+  pill.classList.toggle('in-room', Boolean(active && !isPersonalHost));
+  pill.classList.toggle('live-host', isPersonalHost);
+
+  if (isPersonalHost) {
+    txt.textContent = `LIVE (${active.listener_count})`;
+  } else if (active) {
+    txt.textContent = `${active.name.slice(0, 16)}${active.name.length > 16 ? '…' : ''} (${active.listener_count})`;
+  } else {
+    txt.textContent = roomsCnt > 0 ? `Salons (${roomsCnt})` : 'Salons';
+  }
+
+  if (STATE.roomUnread > 0 && active) {
+    unread.textContent = STATE.roomUnread > 99 ? '99+' : String(STATE.roomUnread);
+    unread.style.display = '';
+  } else {
+    unread.style.display = 'none';
+  }
+
+  if (bcBtn) {
+    bcBtn.classList.toggle('live-on', isPersonalHost);
+    bcBtn.textContent = isPersonalHost ? '📡 LIVE' : '📡';
+    bcBtn.title = isPersonalHost
+      ? 'Arrêter ma diffusion en direct (votre lecture continue)'
+      : 'Diffuser mon écoute en direct (les autres peuvent rejoindre sans modifier)';
+  }
+}
+
+function _updateRoomPlayerLock() {
+  const locked = Boolean(STATE.activeRoom && (!STATE.activeRoom.permissions || !STATE.activeRoom.permissions.can_control));
+  ['#plPrevBtn', '#plPlayPauseBtn', '#plNextBtn', '#plShuffleBtn', '#plAutoDjBtn'].forEach(sel => {
+    const el = $(sel);
+    if (!el) return;
+    el.disabled = locked;
+    el.style.opacity = locked ? '0.45' : '';
+  });
+}
+
+function _syncAudioToRoom(room, forceHard = false) {
+  if (!room) return;
+  const cur = room.current_track;
+  if (!cur) {
+    _roomSyncingAudio = true;
+    try {
+      audioEl.pause();
+      audioEl.playbackRate = 1.0;
+    } catch {}
+    _roomAudioPath = '';
+    setTimeout(() => { _roomSyncingAudio = false; }, 120);
+    return;
+  }
+
+  const targetPos = _computeRoomTargetPos(room);
+  const trackChanged = _roomAudioPath !== cur.path || !audioEl.getAttribute('src');
+
+  if (trackChanged) {
+    _cancelCrossfade();
+    _roomSyncingAudio = true;
+    _roomAudioPath = cur.path;
+    _applyTrackUi(cur);
+    audioEl.playbackRate = 1.0;
+    audioEl.src = `/api/audio?path=${encodeURIComponent(cur.path)}`;
+
+    const applyInitialPos = () => {
+      audioEl.removeEventListener('loadedmetadata', applyInitialPos);
+      if (!STATE.activeRoom || STATE.activeRoom.id !== room.id) return;
+      const freshTarget = _computeRoomTargetPos(STATE.activeRoom);
+      _roomSyncingAudio = true;
+      try {
+        if (isFinite(audioEl.duration) && freshTarget < audioEl.duration - 0.8) {
+          audioEl.currentTime = freshTarget;
+        }
+      } catch {}
+      setTimeout(() => { _roomSyncingAudio = false; }, 160);
+    };
+    audioEl.addEventListener('loadedmetadata', applyInitialPos);
+
+    if (room.is_playing) {
+      audioEl.play().then(() => {
+        STATE.roomAutoplayBlocked = false;
+        _updateRoomSyncBar();
+      }).catch(() => {
+        STATE.roomAutoplayBlocked = true;
+        _updateRoomAutoplayBox();
+      });
+    } else {
+      audioEl.pause();
+    }
+    setTimeout(() => { _roomSyncingAudio = false; }, 220);
+    return;
+  }
+
+  // Same track already loaded
+  if (room.is_playing && audioEl.paused && !STATE.roomAutoplayBlocked) {
+    _roomSyncingAudio = true;
+    audioEl.play().then(() => {
+      STATE.roomAutoplayBlocked = false;
+      _updateRoomAutoplayBox();
+    }).catch(() => {
+      STATE.roomAutoplayBlocked = true;
+      _updateRoomAutoplayBox();
+    });
+    setTimeout(() => { _roomSyncingAudio = false; }, 180);
+  } else if (!room.is_playing && !audioEl.paused) {
+    _roomSyncingAudio = true;
+    try { audioEl.pause(); audioEl.playbackRate = 1.0; } catch {}
+    setTimeout(() => { _roomSyncingAudio = false; }, 180);
+  }
+
+  const curTime = audioEl.currentTime || 0;
+  const drift = targetPos - curTime;
+  STATE.roomDriftMs = Math.round(drift * 1000);
+
+  if (forceHard || (!room.is_playing && Math.abs(drift) > 0.6) || Math.abs(drift) > 2.2) {
+    _roomSyncingAudio = true;
+    try {
+      audioEl.playbackRate = 1.0;
+      if (!isFinite(audioEl.duration) || targetPos < audioEl.duration - 0.5) {
+        audioEl.currentTime = Math.max(0, targetPos);
+      }
+    } catch {}
+    setTimeout(() => { _roomSyncingAudio = false; }, 180);
+  } else if (room.is_playing && !audioEl.paused) {
+    if (Math.abs(drift) < 0.4) {
+      if (audioEl.playbackRate !== 1.0) audioEl.playbackRate = 1.0;
+    } else {
+      audioEl.playbackRate = drift > 0 ? 1.04 : 0.96;
+    }
+  }
+  _updateRoomSyncBar();
+}
+
+function _applyRoomSnapshot(snap, { fromJoin = false } = {}) {
+  const prevId = STATE.activeRoom ? STATE.activeRoom.id : null;
+  STATE.activeRoom = snap;
+
+  // Unread chat tracking
+  const msgs = snap.messages || [];
+  const maxSeq = msgs.length ? msgs[msgs.length - 1].seq : 0;
+  if (fromJoin || prevId !== snap.id) {
+    STATE.roomLastSeenSeq = maxSeq;
+    STATE.roomUnread = 0;
+  } else if (STATE.roomDrawerOpen && STATE.roomTab === 'chat') {
+    STATE.roomLastSeenSeq = maxSeq;
+    STATE.roomUnread = 0;
+  } else {
+    let added = 0;
+    for (const m of msgs) {
+      if (m.seq > STATE.roomLastSeenSeq && m.kind === 'chat') added++;
+    }
+    if (added > 0) {
+      STATE.roomUnread += added;
+      STATE.roomLastSeenSeq = maxSeq;
+    }
+  }
+
+  // Mirror shared queue into player bar
+  STATE.queue = (snap.queue || []).map(t => t);
+  STATE.queueIdx = typeof snap.current_index === 'number' ? snap.current_index : -1;
+  updateQueueBadge();
+  _updatePlayerSub();
+  _updateRoomPlayerLock();
+  updateRoomsHeaderUI();
+
+  _syncAudioToRoom(snap, fromJoin);
+
+  if (STATE.roomDrawerOpen) renderRoomDrawer();
+  if ($('#queueModalBg').classList.contains('open')) renderQueueModal();
+}
+
+function _startRoomLoops(roomId) {
+  _stopRoomLoops();
+  const runId = ++_roomPollRunId;
+
+  const poll = async () => {
+    while (runId === _roomPollRunId && STATE.activeRoom && STATE.activeRoom.id === roomId) {
+      const ctrl = new AbortController();
+      _roomPollAbort = ctrl;
+      const sinceV = STATE.activeRoom ? STATE.activeRoom.version : 0;
+      const t0 = Date.now();
+      try {
+        const res = await fetch(
+          `/api/rooms/${encodeURIComponent(roomId)}?since_version=${sinceV}&wait=12&heartbeat=1`,
+          { signal: ctrl.signal }
+        );
+        const t1 = Date.now();
+        const data = await res.json();
+        if (runId !== _roomPollRunId) break;
+        if (res.status === 404 && data.room_closed) {
+          toast('Le salon d\'écoute a été fermé par l\'hôte.', true);
+          _clearLocalRoomState({ keepPlaying: false });
+          loadRoomsList();
+          break;
+        }
+        if (res.ok) {
+          _recordClockOffset(data.server_ts, t0, t1);
+          _applyRoomSnapshot(data, { fromJoin: false });
+        } else {
+          await new Promise(r => setTimeout(r, 1500));
+        }
+      } catch (err) {
+        if (runId !== _roomPollRunId) break;
+        await new Promise(r => setTimeout(r, 1800));
+      }
+    }
+  };
+  poll();
+
+  _roomSyncTimer = setInterval(() => {
+    if (!STATE.activeRoom) return;
+    if (STATE.activeRoom.is_playing && !audioEl.paused && !_roomSyncingAudio && !STATE.roomAutoplayBlocked) {
+      _syncAudioToRoom(STATE.activeRoom, false);
+    } else {
+      _updateRoomSyncBar();
+    }
+  }, 1500);
+}
+
+function _stopRoomLoops() {
+  _roomPollRunId++;
+  if (_roomPollAbort) { try { _roomPollAbort.abort(); } catch {} _roomPollAbort = null; }
+  if (_roomSyncTimer) { clearInterval(_roomSyncTimer); _roomSyncTimer = null; }
+}
+
+function _clearLocalRoomState({ keepPlaying = true } = {}) {
+  _stopRoomLoops();
+  STATE.activeRoom = null;
+  STATE.roomUnread = 0;
+  STATE.roomAutoplayBlocked = false;
+  _roomAudioPath = '';
+  _roomRenderedKey = '';
+  try { audioEl.playbackRate = 1.0; } catch {}
+  if (!keepPlaying) {
+    try { audioEl.pause(); } catch {}
+  }
+  _updateRoomPlayerLock();
+  updateRoomsHeaderUI();
+  if (STATE.roomDrawerOpen) renderRoomDrawer();
+}
+
+async function loadRoomsList() {
+  try {
+    const data = await api('/api/rooms');
+    STATE.roomsList = data.rooms || [];
+    STATE.myPersonalRoomId = data.my_personal_room_id || null;
+    updateRoomsHeaderUI();
+    if (STATE.roomDrawerOpen && !STATE.activeRoom) renderRoomDrawer();
+  } catch {}
+}
+
+async function startMyBroadcast() {
+  try {
+    if (STATE.activeRoom && STATE.activeRoom.is_personal && STATE.activeRoom.permissions && STATE.activeRoom.permissions.is_host) {
+      await leaveListeningRoom({ closeIfHost: true, keepPlaying: true });
+      return;
+    }
+    if (STATE.activeRoom) {
+      await leaveListeningRoom({ silent: true, keepPlaying: true });
+    }
+    const t0 = Date.now();
+    const res = await fetch('/api/rooms/broadcast', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        track_paths: STATE.queue.map(t => t.path),
+        current_index: Math.max(0, STATE.queueIdx),
+        position: audioEl.src ? (audioEl.currentTime || 0) : 0,
+        is_playing: Boolean(audioEl.src && !audioEl.paused),
+      }),
+    });
+    const t1 = Date.now();
+    const snap = await res.json();
+    if (!res.ok) throw new Error(snap.error || `HTTP ${res.status}`);
+    _recordClockOffset(snap.server_ts, t0, t1);
+    _roomAudioPath = (STATE.queue[STATE.queueIdx] && STATE.queue[STATE.queueIdx].path) || '';
+    _applyRoomSnapshot(snap, { fromJoin: true });
+    _startRoomLoops(snap.id);
+    openRoomDrawer();
+    loadNowPlaying();
+    toast('📡 Diffusion en direct activée ! Les autres peuvent écouter sans rien modifier.');
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function createListeningRoom(name, mode, useQueue) {
+  try {
+    if (STATE.activeRoom) await leaveListeningRoom({ silent: true, keepPlaying: true });
+    const t0 = Date.now();
+    const res = await fetch('/api/rooms', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        name,
+        mode,
+        track_paths: useQueue ? STATE.queue.map(t => t.path) : [],
+        current_index: useQueue ? Math.max(0, STATE.queueIdx) : 0,
+        position: useQueue && audioEl.src ? (audioEl.currentTime || 0) : 0,
+        is_playing: useQueue ? Boolean(audioEl.src && !audioEl.paused) : false,
+      }),
+    });
+    const t1 = Date.now();
+    const snap = await res.json();
+    if (!res.ok) throw new Error(snap.error || `HTTP ${res.status}`);
+    _recordClockOffset(snap.server_ts, t0, t1);
+    if (useQueue && STATE.queue[STATE.queueIdx]) _roomAudioPath = STATE.queue[STATE.queueIdx].path;
+    _applyRoomSnapshot(snap, { fromJoin: true });
+    _startRoomLoops(snap.id);
+    openRoomDrawer();
+    loadNowPlaying();
+    toast(`📻 Salon « ${snap.name} » créé !`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function joinListeningRoom(roomId, { openDrawer = true } = {}) {
+  try {
+    if (STATE.activeRoom && STATE.activeRoom.id === roomId) {
+      if (openDrawer) openRoomDrawer();
+      return;
+    }
+    if (STATE.activeRoom) {
+      await leaveListeningRoom({ silent: true, keepPlaying: false });
+    }
+    const t0 = Date.now();
+    const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/join`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    const t1 = Date.now();
+    const snap = await res.json();
+    if (!res.ok) throw new Error(snap.error || `HTTP ${res.status}`);
+    _recordClockOffset(snap.server_ts, t0, t1);
+    _roomAudioPath = '';
+    _applyRoomSnapshot(snap, { fromJoin: true });
+    _startRoomLoops(snap.id);
+    if (openDrawer) openRoomDrawer();
+    loadNowPlaying();
+    toast(`📻 Connecté au salon « ${snap.name} »`);
+  } catch (e) {
+    toast(e.message, true);
+    loadRoomsList();
+  }
+}
+
+async function leaveListeningRoom({ silent = false, closeIfHost = false, keepPlaying = true } = {}) {
+  const room = STATE.activeRoom;
+  if (!room) return;
+  const rid = room.id;
+  const wasBroadcast = Boolean(room.is_personal && room.permissions && room.permissions.is_host && closeIfHost);
+  _clearLocalRoomState({ keepPlaying });
+  try {
+    await fetch(`/api/rooms/${encodeURIComponent(rid)}/leave`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ close_if_host: Boolean(closeIfHost) }),
+    });
+  } catch {}
+  loadNowPlaying();
+  if (!silent) {
+    toast(wasBroadcast ? '📡 Diffusion en direct arrêtée.' : 'Vous avez quitté le salon d\'écoute.');
+  }
+}
+
+async function closeListeningRoom(roomId) {
+  if (!confirm('Fermer définitivement ce salon pour tous les participants ?')) return;
+  try {
+    await api(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' });
+    _clearLocalRoomState({ keepPlaying: true });
+    loadNowPlaying();
+    toast('Salon fermé.');
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function _pushRoomState(action, extra = {}) {
+  if (!STATE.activeRoom) return false;
+  const rid = STATE.activeRoom.id;
+  const t0 = Date.now();
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(rid)}/state`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ action, ...extra }),
+    });
+    const t1 = Date.now();
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || 'Action refusée.', true);
+      return false;
+    }
+    _recordClockOffset(data.server_ts, t0, t1);
+    _applyRoomSnapshot(data, { fromJoin: false });
+    return true;
+  } catch (e) {
+    toast(e.message, true);
+    return false;
+  }
+}
+
+async function _pushRoomQueue(action, extra = {}) {
+  if (!STATE.activeRoom) return false;
+  const rid = STATE.activeRoom.id;
+  const t0 = Date.now();
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(rid)}/queue`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ action, ...extra }),
+    });
+    const t1 = Date.now();
+    const data = await res.json();
+    if (!res.ok) {
+      toast(data.error || 'Action refusée.', true);
+      return false;
+    }
+    _recordClockOffset(data.server_ts, t0, t1);
+    _applyRoomSnapshot(data, { fromJoin: false });
+    return true;
+  } catch (e) {
+    toast(e.message, true);
+    return false;
+  }
+}
+
+async function updateRoomMode(newMode) {
+  if (!STATE.activeRoom) return;
+  try {
+    const data = await api(`/api/rooms/${encodeURIComponent(STATE.activeRoom.id)}/settings`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ mode: newMode }),
+    });
+    _applyRoomSnapshot(data, { fromJoin: false });
+    toast('Mode du salon mis à jour.');
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function sendRoomChat(text) {
+  if (!STATE.activeRoom) return;
+  const clean = (text || '').trim();
+  if (!clean) return;
+  try {
+    await api(`/api/rooms/${encodeURIComponent(STATE.activeRoom.id)}/chat`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ text: clean }),
+    });
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function sendRoomReaction(emoji) {
+  if (!STATE.activeRoom) return;
+  try {
+    await api(`/api/rooms/${encodeURIComponent(STATE.activeRoom.id)}/chat`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ emoji }),
+    });
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function forceResyncRoomAudio() {
+  if (!STATE.activeRoom) return;
+  STATE.roomAutoplayBlocked = false;
+  _syncAudioToRoom(STATE.activeRoom, true);
+  if (STATE.activeRoom.is_playing && audioEl.src) {
+    audioEl.play().then(() => {
+      STATE.roomAutoplayBlocked = false;
+      _updateRoomAutoplayBox();
+      _updateRoomSyncBar();
+    }).catch(() => {});
+  }
+  _updateRoomAutoplayBox();
+}
+
+function _updateRoomAutoplayBox() {
+  const box = $('#roomAutoplayBox');
+  if (!box) return;
+  if (STATE.roomAutoplayBlocked && STATE.activeRoom && STATE.activeRoom.is_playing) {
+    box.innerHTML = `<div class="room-autoplay-banner">
+      <span>🔇 Son en attente — cliquez pour écouter en synchro</span>
+      <button class="btn sm primary" onclick="forceResyncRoomAudio()">🔊 Synchroniser</button>
+    </div>`;
+  } else {
+    box.innerHTML = '';
+  }
+}
+
+function _updateRoomSyncBar() {
+  const box = $('#roomSyncStatus');
+  if (!box || !STATE.activeRoom) return;
+  const r = STATE.activeRoom;
+  if (!r.current_track) {
+    box.innerHTML = '<span style="color:var(--muted)">File vide</span>';
+    return;
+  }
+  if (!r.is_playing) {
+    box.innerHTML = `<span style="color:var(--orange)">⏸ En pause à ${fmtDur(r.position)}</span>`;
+    return;
+  }
+  const absMs = Math.abs(STATE.roomDriftMs || 0);
+  if (absMs <= 450) {
+    box.innerHTML = `<span style="color:var(--green)">● Synchronisé (±${Math.max(10, absMs)} ms)</span>`;
+  } else {
+    box.innerHTML = `<span style="color:var(--accent)">⟳ Rattrapage doux (${(absMs / 1000).toFixed(1)} s)</span>`;
+  }
+}
+
+function _renderRoomChatMessages() {
+  const feed = $('#roomChatFeed');
+  if (!feed || !STATE.activeRoom) return;
+  const msgs = STATE.activeRoom.messages || [];
+  const nearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 60;
+  feed.innerHTML = msgs.length
+    ? msgs.map(m => {
+        const tm = m.ts ? new Date(m.ts * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+        if (m.kind === 'system') {
+          return `<div class="room-msg sys">${esc(m.text)} <span class="ts">${tm}</span></div>`;
+        }
+        if (m.kind === 'react') {
+          return `<div class="room-msg react"><span>${esc(m.emoji)}</span><span style="font-weight:600">${esc(m.display_name || m.username)}</span><span class="ts">${tm}</span></div>`;
+        }
+        return `<div class="room-msg"><span class="who">${esc(m.display_name || m.username)}</span>${esc(m.text)}<span class="ts">${tm}</span></div>`;
+      }).join('')
+    : '<div style="color:var(--muted);text-align:center;padding:18px;font-size:0.82rem">Aucun message pour le moment. Dites bonjour ou envoyez une réaction !</div>';
+  if (nearBottom) feed.scrollTop = feed.scrollHeight;
+}
+
+function _renderRoomQueueList() {
+  const box = $('#roomQueueList');
+  if (!box || !STATE.activeRoom) return;
+  const r = STATE.activeRoom;
+  const q = r.queue || [];
+  const perms = r.permissions || {};
+  if (!q.length) {
+    box.innerHTML = `<div style="color:var(--muted);text-align:center;padding:18px;font-size:0.83rem">
+      La file du salon est vide.${perms.can_add_queue ? '<br>Cliquez sur <b>+</b> ou <b>⤵</b> sur n\'importe quel morceau ou album pour l\'ajouter au salon.' : ''}
+    </div>`;
+    return;
+  }
+  box.innerHTML = q.map((t, i) => `
+    <div class="room-q-row ${i === r.current_index ? 'cur' : ''}">
+      ${perms.can_control ? `<button class="btn sm play-btn" onclick="_pushRoomState('jump', { index: ${i}, position: 0, is_playing: true })" title="Lancer ce titre">▶</button>` : `<span style="color:var(--muted);width:20px;text-align:center">${i === r.current_index ? '▶' : (i + 1)}</span>`}
+      <div style="min-width:0;flex:1">
+        <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.title)}</div>
+        <div style="font-size:0.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.artist)}${t.added_by ? ` • par ${esc(t.added_by)}` : ''}</div>
+      </div>
+      <span style="font-size:0.74rem;color:var(--muted)">${fmtDur(t.duration)}</span>
+      ${perms.can_control ? `
+        <button class="btn sm" ${i === 0 ? 'disabled' : ''} onclick="_pushRoomQueue('move', { index: ${i}, to_index: ${i - 1} })" title="Monter">↑</button>
+        <button class="btn sm" ${i === q.length - 1 ? 'disabled' : ''} onclick="_pushRoomQueue('move', { index: ${i}, to_index: ${i + 1} })" title="Descendre">↓</button>
+        <button class="btn sm danger" onclick="_pushRoomQueue('remove', { index: ${i} })" title="Retirer">✕</button>
+      ` : ''}
+    </div>`).join('');
+}
+
+function renderRoomDrawer() {
+  const body = $('#roomDrawerBody');
+  const titleEl = $('#roomDrawerTitle');
+  const subEl = $('#roomDrawerSub');
+  const r = STATE.activeRoom;
+
+  if (!r) {
+    _roomRenderedKey = 'lobby';
+    titleEl.textContent = '📻 Écoute commune';
+    subEl.textContent = 'Salons synchronisés & diffusion en direct';
+    const rooms = STATE.roomsList || [];
+    const curQCount = STATE.queue.length;
+    const roomsHtml = rooms.length
+      ? rooms.map(rm => {
+          const t = rm.current_track;
+          return `<div class="room-card ${rm.is_personal ? 'live-card' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <div style="font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(rm.name)}</div>
+              <span class="room-mode-badge ${esc(rm.mode)}">${roomModeLabel(rm.mode, rm.is_personal)}</span>
+            </div>
+            <div style="font-size:0.79rem;color:var(--muted)">
+              Hôte : <b>${esc(rm.host_display_name)}</b> • 👥 ${rm.listener_count} connecté${rm.listener_count > 1 ? 's' : ''} • ${rm.queue_count} titre${rm.queue_count > 1 ? 's' : ''}
+            </div>
+            <div style="font-size:0.81rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              ${t ? `${rm.is_playing ? '▶' : '⏸'} <b>${esc(t.artist)}</b> — ${esc(t.title)}` : '<span style="color:var(--muted)">Aucun morceau en cours</span>'}
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:6px">
+              <button class="btn sm" onclick="copyShareLink('#room/${encArg(rm.id)}', '${encArg(rm.name)}')" title="Copier le lien du salon">🔗</button>
+              <button class="btn sm primary" onclick="joinListeningRoom('${encArg(rm.id)}', { openDrawer: true })">📻 Rejoindre</button>
+            </div>
+          </div>`;
+        }).join('')
+      : '<div style="color:var(--muted);font-size:0.83rem;padding:10px 4px">Aucun salon actif pour le moment.</div>';
+
+    body.innerHTML = `
+      <div class="room-card live-card">
+        <div style="font-weight:700;font-size:0.92rem">📡 Diffuser mon écoute en direct</div>
+        <div style="font-size:0.8rem;color:var(--muted)">
+          Crée votre salon personnel synchronisé avec votre lecteur. Les autres utilisateurs peuvent vous rejoindre pour entendre exactement ce que vous écoutez, <b>sans pouvoir modifier la lecture ni la file</b>.
+        </div>
+        <button class="btn primary" id="startMyBroadcastBtn">📡 Démarrer ma diffusion</button>
+      </div>
+
+      <div>
+        <div style="font-size:0.76rem;text-transform:uppercase;letter-spacing:0.4px;color:var(--muted);font-weight:700;margin-bottom:6px">Salons actifs (${rooms.length})</div>
+        <div style="display:flex;flex-direction:column;gap:8px">${roomsHtml}</div>
+      </div>
+
+      <div class="room-card" style="margin-top:4px">
+        <div style="font-weight:700;font-size:0.9rem">Créer un salon d'écoute</div>
+        <div class="field">
+          <label>Nom du salon</label>
+          <input type="text" id="newRoomName" placeholder="ex. Soirée salon, Pause café…">
+        </div>
+        <div class="field">
+          <label>Droits des participants</label>
+          <select id="newRoomMode">
+            <option value="broadcast">📡 Diffusion seule — seul moi contrôle tout</option>
+            <option value="dj" selected>🎧 Mode DJ + Jukebox — je contrôle, les autres ajoutent</option>
+            <option value="open">🤝 Collaboratif ouvert — tout le monde contrôle</option>
+          </select>
+        </div>
+        ${curQCount > 0 ? `<label class="check-row" style="margin:2px 0"><input type="checkbox" id="newRoomUseQueue" checked> Partir de ma file actuelle (${curQCount} titre${curQCount > 1 ? 's' : ''})</label>` : ''}
+        <button class="btn primary" id="createRoomBtn">📻 Créer le salon</button>
+      </div>
+    `;
+    $('#startMyBroadcastBtn').addEventListener('click', () => startMyBroadcast());
+    $('#createRoomBtn').addEventListener('click', () => {
+      const name = ($('#newRoomName').value || '').trim();
+      const mode = $('#newRoomMode').value;
+      const useQ = Boolean($('#newRoomUseQueue') && $('#newRoomUseQueue').checked);
+      createListeningRoom(name, mode, useQ);
+    });
+    return;
+  }
+
+  // Active room view — build shell once per (room.id, tab) so chat input is never reset!
+  const perms = r.permissions || {};
+  const isPersonalHost = Boolean(r.is_personal && perms.is_host);
+  titleEl.textContent = `${r.is_personal ? '📡' : '📻'} ${r.name}`;
+  subEl.textContent = `Hôte : ${r.host_display_name} • ${roomModeLabel(r.mode, r.is_personal)}`;
+
+  const renderKey = `room:${r.id}:${STATE.roomTab}:${perms.can_control ? 1 : 0}:${perms.can_manage ? 1 : 0}:${r.mode}`;
+  if (_roomRenderedKey !== renderKey) {
+    _roomRenderedKey = renderKey;
+    const prevDraft = ($('#roomChatInput') && $('#roomChatInput').value) || '';
+    const wasFocused = document.activeElement && document.activeElement.id === 'roomChatInput';
+
+    body.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+        <span class="room-mode-badge ${esc(r.mode)}">${roomModeLabel(r.mode, r.is_personal)}</span>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          <button class="btn sm" onclick="copyShareLink('#room/${encArg(r.id)}', '${encArg(r.name)}')" title="Copier le lien d'invitation">🔗 Lien</button>
+          ${isPersonalHost
+            ? `<button class="btn sm danger" onclick="leaveListeningRoom({ closeIfHost: true, keepPlaying: true })">⏹ Arrêter ma diffusion</button>`
+            : `<button class="btn sm" onclick="leaveListeningRoom({ keepPlaying: true })">Quitter</button>${perms.can_manage ? `<button class="btn sm danger" onclick="closeListeningRoom('${encArg(r.id)}')" title="Fermer le salon pour tous">Fermer</button>` : ''}`
+          }
+        </div>
+      </div>
+
+      ${perms.can_manage && !r.is_personal ? `
+        <div style="display:flex;align-items:center;gap:6px;font-size:0.78rem">
+          <span style="color:var(--muted)">Mode :</span>
+          <select id="roomModeSelect" style="flex:1;padding:4px 8px;font-size:0.78rem">
+            <option value="broadcast" ${r.mode === 'broadcast' ? 'selected' : ''}>📡 Diffusion seule (lecture seule)</option>
+            <option value="dj" ${r.mode === 'dj' ? 'selected' : ''}>🎧 DJ + Jukebox (ajouts autorisés)</option>
+            <option value="open" ${r.mode === 'open' ? 'selected' : ''}>🤝 Collaboratif ouvert</option>
+          </select>
+        </div>` : ''}
+
+      <div id="roomAutoplayBox"></div>
+
+      <div class="room-sync-bar">
+        <div id="roomSyncStatus"></div>
+        <div style="display:flex;gap:4px">
+          ${perms.can_control ? `
+            <button class="btn sm" onclick="_pushRoomState('prev', {})" title="Précédent">⏮</button>
+            <button class="btn sm primary" id="roomPlayToggleBtn" onclick="_pushRoomState(STATE.activeRoom.is_playing ? 'pause' : 'play', { position: audioEl.currentTime || 0 })">${r.is_playing ? '⏸' : '▶'}</button>
+            <button class="btn sm" onclick="_pushRoomState('next', {})" title="Suivant">⏭</button>
+          ` : `<button class="btn sm" onclick="forceResyncRoomAudio()" title="Recaler sur l'hôte">⟳ Recaler</button>`}
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:0.74rem;color:var(--muted);margin-bottom:4px" id="roomMembersLbl">Auditeurs connectés</div>
+        <div class="room-members" id="roomMembersBox"></div>
+      </div>
+
+      <div class="subnav" style="margin-bottom:2px">
+        <button class="btn sm ${STATE.roomTab === 'chat' ? 'active' : ''}" onclick="switchRoomTab('chat')">💬 Chat</button>
+        <button class="btn sm ${STATE.roomTab === 'queue' ? 'active' : ''}" id="roomQueueTabBtn" onclick="switchRoomTab('queue')">🎶 File (${(r.queue || []).length})</button>
+      </div>
+
+      ${STATE.roomTab === 'chat' ? `
+        <div class="room-chat-wrap">
+          <div class="room-chat-feed" id="roomChatFeed"></div>
+          <div class="room-react-bar">
+            ${ROOM_REACTIONS.map(em => `<button class="room-react-btn" onclick="sendRoomReaction('${em}')" title="Envoyer ${em}">${em}</button>`).join('')}
+          </div>
+          <form class="room-chat-form" id="roomChatForm">
+            <input type="text" id="roomChatInput" maxlength="300" placeholder="Écrire un message au salon…" autocomplete="off">
+            <button type="submit" class="btn sm primary">Envoyer</button>
+          </form>
+        </div>
+      ` : `
+        <div style="font-size:0.76rem;color:var(--muted)">
+          ${perms.can_add_queue
+            ? 'Astuce : utilisez les boutons <b>+</b> ou <b>⤵</b> n\'importe où dans la bibliothèque pour ajouter des titres ici.'
+            : 'Lecture seule : seul l\'hôte peut modifier la file de ce salon.'}
+        </div>
+        <div id="roomQueueList" style="display:flex;flex-direction:column;gap:6px;overflow-y:auto"></div>
+      `}
+    `;
+
+    const sel = $('#roomModeSelect');
+    if (sel) sel.addEventListener('change', () => updateRoomMode(sel.value));
+    const form = $('#roomChatForm');
+    if (form) {
+      const inp = $('#roomChatInput');
+      if (prevDraft) inp.value = prevDraft;
+      if (wasFocused) inp.focus();
+      form.addEventListener('submit', ev => {
+        ev.preventDefault();
+        const val = inp.value.trim();
+        if (!val) return;
+        inp.value = '';
+        sendRoomChat(val);
+      });
+    }
+  }
+
+  // Dynamic in-place updates (no DOM clobbering of chat input!)
+  const ptBtn = $('#roomPlayToggleBtn');
+  if (ptBtn) ptBtn.textContent = r.is_playing ? '⏸' : '▶';
+  const qtBtn = $('#roomQueueTabBtn');
+  if (qtBtn) qtBtn.textContent = `🎶 File (${(r.queue || []).length})`;
+  const mLbl = $('#roomMembersLbl');
+  if (mLbl) mLbl.textContent = `Auditeurs connectés (${r.listener_count})`;
+  const mBox = $('#roomMembersBox');
+  if (mBox) {
+    mBox.innerHTML = (r.members || []).map(m =>
+      `<span class="room-member-pill ${m.is_host ? 'host' : ''}">${m.is_host ? '★ ' : ''}${esc(m.display_name || m.username)}</span>`
+    ).join('');
+  }
+  _updateRoomAutoplayBox();
+  _updateRoomSyncBar();
+  if (STATE.roomTab === 'chat') _renderRoomChatMessages();
+  else _renderRoomQueueList();
+}
+
+function switchRoomTab(tab) {
+  STATE.roomTab = tab;
+  if (tab === 'chat' && STATE.activeRoom) {
+    const msgs = STATE.activeRoom.messages || [];
+    STATE.roomLastSeenSeq = msgs.length ? msgs[msgs.length - 1].seq : STATE.roomLastSeenSeq;
+    STATE.roomUnread = 0;
+    updateRoomsHeaderUI();
+  }
+  renderRoomDrawer();
+}
+
+function openRoomDrawer() {
+  if (STATE.lyricsOpen) {
+    STATE.lyricsOpen = false;
+    $('#lyricsDrawer').classList.remove('open');
+    $('#plLyricsBtn').classList.remove('active-tog');
+  }
+  STATE.roomDrawerOpen = true;
+  if (STATE.activeRoom && STATE.roomTab === 'chat') {
+    const msgs = STATE.activeRoom.messages || [];
+    STATE.roomLastSeenSeq = msgs.length ? msgs[msgs.length - 1].seq : STATE.roomLastSeenSeq;
+    STATE.roomUnread = 0;
+    updateRoomsHeaderUI();
+  }
+  $('#roomDrawer').classList.add('open');
+  if (!STATE.activeRoom) loadRoomsList();
+  renderRoomDrawer();
+}
+
+function closeRoomDrawer() {
+  STATE.roomDrawerOpen = false;
+  $('#roomDrawer').classList.remove('open');
+}
+
+$('#roomsPillBtn').addEventListener('click', () => {
+  if (STATE.roomDrawerOpen) closeRoomDrawer();
+  else openRoomDrawer();
+});
+$('#roomCloseBtn').addEventListener('click', () => closeRoomDrawer());
+$('#roomRefreshBtn').addEventListener('click', () => {
+  if (STATE.activeRoom) {
+    fetch(`/api/rooms/${encodeURIComponent(STATE.activeRoom.id)}?heartbeat=1`)
+      .then(r => r.json())
+      .then(d => { if (d && d.id) _applyRoomSnapshot(d, { fromJoin: false }); })
+      .catch(() => {});
+  } else {
+    loadRoomsList();
+  }
+});
+$('#plBroadcastBtn').addEventListener('click', () => startMyBroadcast());
+
+window.addEventListener('pagehide', () => {
+  if (!STATE.activeRoom) return;
+  const rid = STATE.activeRoom.id;
+  const isPersonalHost = Boolean(STATE.activeRoom.is_personal && STATE.activeRoom.permissions && STATE.activeRoom.permissions.is_host);
+  try {
+    fetch(`/api/rooms/${encodeURIComponent(rid)}/leave`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ close_if_host: isPersonalHost }),
+      keepalive: true,
+    });
+  } catch {}
 });
 
 initAll().then(() => startNowPlayingPolling());

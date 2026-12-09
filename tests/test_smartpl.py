@@ -836,6 +836,166 @@ def main() -> None:
             # Clean up private playlist
             op_alice.open(urllib.request.Request(f"{burl}/api/playlists/{priv_pl['id']}", method="DELETE"))
 
+            # 8c. Synchronized Listening Rooms, Personal Broadcast & Lightweight Chat
+            bp_path = by_title["Bass Pulse"].path
+            bc_room = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/rooms/broadcast",
+                data=json.dumps({
+                    "track_paths": [gm_path, bp_path],
+                    "current_index": 0,
+                    "position": 12.5,
+                    "is_playing": True,
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert bc_room["id"] == "live-alice" and bc_room["is_personal"] is True and bc_room["mode"] == "broadcast"
+            assert bc_room["permissions"]["can_control"] is True and len(bc_room["queue"]) == 2
+
+            # Visible in /api/rooms and /api/now-playing
+            rooms_list = json.loads(op_bob.open(f"{burl}/api/rooms").read().decode("utf-8"))
+            assert any(r["id"] == "live-alice" and r["is_personal"] is True for r in rooms_list["rooms"]), rooms_list
+            np_with_rooms = json.loads(op_bob.open(f"{burl}/api/now-playing").read().decode("utf-8"))
+            assert any(r["id"] == "live-alice" for r in np_with_rooms.get("rooms", [])), np_with_rooms
+
+            # Bob joins Alice's personal broadcast: read-only (cannot control or add to queue), CAN chat & react
+            bob_bc = json.loads(op_bob.open(urllib.request.Request(
+                f"{burl}/api/rooms/live-alice/join",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert bob_bc["listener_count"] == 2
+            assert bob_bc["permissions"]["can_control"] is False and bob_bc["permissions"]["can_add_queue"] is False
+            for bad_url, bad_body in (
+                (f"{burl}/api/rooms/live-alice/state", {"action": "pause"}),
+                (f"{burl}/api/rooms/live-alice/queue", {"action": "add", "track_paths": [gm_path]}),
+            ):
+                try:
+                    op_bob.open(urllib.request.Request(
+                        bad_url,
+                        data=json.dumps(bad_body).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    ))
+                    assert False, f"Bob must get 403 on {bad_url} in broadcast room"
+                except urllib.error.HTTPError as he:
+                    assert he.code == 403
+
+            # Chat + Emoji reaction
+            chat_res = json.loads(op_bob.open(urllib.request.Request(
+                f"{burl}/api/rooms/live-alice/chat",
+                data=json.dumps({"text": "Super morceau Alice !"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert chat_res["message"]["kind"] == "chat" and chat_res["message"]["text"] == "Super morceau Alice !"
+            react_res = json.loads(op_bob.open(urllib.request.Request(
+                f"{burl}/api/rooms/live-alice/chat",
+                data=json.dumps({"emoji": "🔥"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert react_res["message"]["kind"] == "react" and react_res["message"]["emoji"] == "🔥"
+
+            # Alice pauses & closes her personal broadcast
+            alice_pause = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/rooms/live-alice/state",
+                data=json.dumps({"action": "pause", "position": 20.0}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert alice_pause["is_playing"] is False and abs(alice_pause["position"] - 20.0) < 0.5
+            op_alice.open(urllib.request.Request(
+                f"{burl}/api/rooms/live-alice/leave",
+                data=json.dumps({"close_if_host": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ))
+            try:
+                op_bob.open(f"{burl}/api/rooms/live-alice")
+                assert False, "Closed personal broadcast should return 404"
+            except urllib.error.HTTPError as he:
+                assert he.code == 404
+
+            # Custom room in DJ mode -> Bob can add tracks, cannot control -> long-poll wakes up -> switch to open
+            dj_room = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/rooms",
+                data=json.dumps({"name": "Soirée DJ", "mode": "dj", "track_paths": [gm_path], "is_playing": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            dj_id = dj_room["id"]
+            bob_dj = json.loads(op_bob.open(urllib.request.Request(
+                f"{burl}/api/rooms/{dj_id}/join",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert bob_dj["permissions"]["can_add_queue"] is True and bob_dj["permissions"]["can_control"] is False
+            bob_add_q = json.loads(op_bob.open(urllib.request.Request(
+                f"{burl}/api/rooms/{dj_id}/queue",
+                data=json.dumps({"action": "add", "track_paths": [bp_path]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert len(bob_add_q["queue"]) == 2
+            try:
+                op_bob.open(urllib.request.Request(
+                    f"{burl}/api/rooms/{dj_id}/state",
+                    data=json.dumps({"action": "next"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                ))
+                assert False, "Bob must get 403 controlling playback in DJ mode"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+
+            # Long-polling instant wakeup check
+            import time as _lp_time
+            lp_result = {}
+            def _bob_long_poll():
+                t0_lp = _lp_time.monotonic()
+                resp_lp = json.loads(op_bob.open(
+                    f"{burl}/api/rooms/{dj_id}?since_version={bob_add_q['version']}&wait=5&heartbeat=1"
+                ).read().decode("utf-8"))
+                lp_result["elapsed"] = _lp_time.monotonic() - t0_lp
+                lp_result["data"] = resp_lp
+
+            lp_thread = threading.Thread(target=_bob_long_poll, daemon=True)
+            lp_thread.start()
+            _lp_time.sleep(0.15)
+            op_alice.open(urllib.request.Request(
+                f"{burl}/api/rooms/{dj_id}/chat",
+                data=json.dumps({"text": "Réveil instantané !"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ))
+            lp_thread.join(timeout=3.0)
+            assert not lp_thread.is_alive() and lp_result.get("elapsed", 99) < 2.0, lp_result
+            assert any(m.get("text") == "Réveil instantané !" for m in lp_result["data"]["messages"])
+
+            # Alice switches mode to open -> Bob can now skip to next track, still 403 on delete
+            op_alice.open(urllib.request.Request(
+                f"{burl}/api/rooms/{dj_id}/settings",
+                data=json.dumps({"mode": "open"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ))
+            bob_next = json.loads(op_bob.open(urllib.request.Request(
+                f"{burl}/api/rooms/{dj_id}/state",
+                data=json.dumps({"action": "next"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert bob_next["current_index"] == 1
+            try:
+                op_bob.open(urllib.request.Request(f"{burl}/api/rooms/{dj_id}", method="DELETE"))
+                assert False, "Bob must get 403 deleting Alice's room"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+            op_alice.open(urllib.request.Request(f"{burl}/api/rooms/{dj_id}", method="DELETE"))
+
             # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)
             import xml.etree.ElementTree as ET
 

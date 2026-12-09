@@ -88,6 +88,7 @@ from .engine import (
     search_tracks,
     track_acoustic_distance,
 )
+from .rooms import ListeningRoomManager
 from .subsonic import (
     SubsonicDispatcher,
     _album_key,
@@ -2163,6 +2164,26 @@ def create_server(
             subsonic.catalog._version_sig = (-1, -1.0)
 
     scanner = _LibraryScanManager(db_path=db_path, library_dir=library_dir, on_done=_invalidate_all)
+    rooms = ListeningRoomManager()
+
+    def _resolve_track_dicts(conn: sqlite3.Connection, raw_paths: Any) -> List[Dict[str, Any]]:
+        if isinstance(raw_paths, str):
+            paths = [raw_paths]
+        elif isinstance(raw_paths, list):
+            paths = [str(p) for p in raw_paths if p]
+        else:
+            return []
+        if not paths:
+            return []
+        uniq = list(dict.fromkeys(paths))
+        by_path: Dict[str, Dict[str, Any]] = {}
+        # Chunk IN queries safely under SQLite variable limits
+        for i in range(0, len(uniq), 400):
+            chunk = uniq[i : i + 400]
+            ph = ",".join("?" for _ in chunk)
+            for r in conn.execute(f"SELECT * FROM tracks WHERE path IN ({ph})", tuple(chunk)).fetchall():
+                by_path[r["path"]] = _track_to_dict(_row_to_track(r))
+        return [by_path[p] for p in paths if p in by_path]
 
     class SmartPLHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -2634,6 +2655,28 @@ def create_server(
                     self._send_json(200, _fetch_lyrics(conn, _row_to_track(row), refresh=refresh))
                     return
 
+                if path == "/api/rooms":
+                    self._send_json(200, rooms.list_rooms(user))
+                    return
+
+                m_room_get = re.match(r"^/api/rooms/([A-Za-z0-9_-]{2,40})$", path)
+                if m_room_get:
+                    rid = m_room_get.group(1)
+                    since_raw = qs.get("since_version", [""])[0]
+                    since_v = int(since_raw) if since_raw.isdigit() else None
+                    try:
+                        wait_s = min(15.0, max(0.0, float(qs.get("wait", ["0"])[0] or 0.0)))
+                    except ValueError:
+                        wait_s = 0.0
+                    hb = (qs.get("heartbeat", ["0"])[0] or "0") == "1"
+                    conn.close()
+                    snap = rooms.get_room(rid, user=user, since_version=since_v, wait_sec=wait_s, heartbeat=hb)
+                    if not snap:
+                        self._send_json(404, {"error": "Ce salon a été fermé ou n'existe plus.", "room_closed": True})
+                        return
+                    self._send_json(200, snap)
+                    return
+
                 if path == "/api/now-playing":
                     entries_out = []
                     for item in subsonic.catalog.snapshot_now_playing():
@@ -2650,7 +2693,15 @@ def create_server(
                                 "track": _track_to_dict(_row_to_track(trow)),
                             }
                         )
-                    self._send_json(200, {"entries": entries_out})
+                    r_info = rooms.list_rooms(user)
+                    self._send_json(
+                        200,
+                        {
+                            "entries": entries_out,
+                            "rooms": r_info["rooms"],
+                            "my_personal_room_id": r_info["my_personal_room_id"],
+                        },
+                    )
                     return
 
                 if path == "/api/recent":
@@ -3067,6 +3118,95 @@ def create_server(
                     self._send_json(202 if started else 200, {"started": started, **st})
                     return
 
+                if path == "/api/rooms":
+                    rname = str(body.get("name") or "").strip()
+                    rmode = str(body.get("mode") or "dj").strip().lower()
+                    tdicts = _resolve_track_dicts(conn, body.get("track_paths"))
+                    idx = int(body.get("current_index") or 0)
+                    pos = float(body.get("position") or 0.0)
+                    playing = bool(body.get("is_playing", bool(tdicts)))
+                    snap = rooms.create_room(
+                        user=user,
+                        name=rname,
+                        mode=rmode,
+                        tracks=tdicts,
+                        current_index=idx,
+                        position=pos,
+                        is_playing=playing,
+                        is_personal=False,
+                    )
+                    self._send_json(200, snap)
+                    return
+
+                if path == "/api/rooms/broadcast":
+                    rname = str(body.get("name") or "").strip()
+                    tpaths = body.get("track_paths")
+                    tdicts = _resolve_track_dicts(conn, tpaths) if tpaths is not None else None
+                    idx = int(body.get("current_index") or 0)
+                    pos = float(body.get("position") or 0.0)
+                    playing = bool(body.get("is_playing", False))
+                    snap = rooms.create_room(
+                        user=user,
+                        name=rname,
+                        mode="broadcast",
+                        tracks=tdicts,
+                        current_index=idx,
+                        position=pos,
+                        is_playing=playing,
+                        is_personal=True,
+                    )
+                    self._send_json(200, snap)
+                    return
+
+                m_room_act = re.match(r"^/api/rooms/([A-Za-z0-9_-]{2,40})/(join|leave|state|queue|settings|chat)$", path)
+                if m_room_act:
+                    rid, r_act = m_room_act.group(1), m_room_act.group(2)
+                    if r_act == "join":
+                        snap = rooms.join_room(rid, user=user)
+                        if not snap:
+                            self._send_json(404, {"error": "Salon introuvable ou fermé.", "room_closed": True})
+                            return
+                        self._send_json(200, snap)
+                        return
+                    if r_act == "leave":
+                        close_if_host = bool(body.get("close_if_host", False))
+                        code, payload = rooms.leave_room(rid, user=user, close_if_host=close_if_host)
+                        self._send_json(code, payload)
+                        return
+                    if r_act == "state":
+                        act = str(body.get("action") or "").strip()
+                        tdicts = _resolve_track_dicts(conn, body.get("track_paths")) if "track_paths" in body else None
+                        pos = float(body["position"]) if body.get("position") is not None else None
+                        idx = int(body["index"]) if body.get("index") is not None else None
+                        is_pl = bool(body["is_playing"]) if "is_playing" in body and body.get("is_playing") is not None else None
+                        code, payload = rooms.control_playback(
+                            rid, user=user, action=act, position=pos, index=idx, tracks=tdicts, is_playing=is_pl
+                        )
+                        self._send_json(code, payload)
+                        return
+                    if r_act == "queue":
+                        act = str(body.get("action") or "add").strip()
+                        tdicts = _resolve_track_dicts(conn, body.get("track_paths")) if "track_paths" in body else None
+                        idx = int(body["index"]) if body.get("index") is not None else None
+                        to_idx = int(body["to_index"]) if body.get("to_index") is not None else None
+                        code, payload = rooms.modify_queue(
+                            rid, user=user, action=act, tracks=tdicts, index=idx, to_index=to_idx
+                        )
+                        self._send_json(code, payload)
+                        return
+                    if r_act == "settings":
+                        rname = body.get("name") if "name" in body else None
+                        rmode = str(body["mode"]).strip().lower() if body.get("mode") is not None else None
+                        code, payload = rooms.update_settings(rid, user=user, name=rname, mode=rmode)
+                        self._send_json(code, payload)
+                        return
+                    if r_act == "chat":
+                        txt = str(body.get("text") or "")
+                        emo = str(body.get("emoji") or "")
+                        code, payload = rooms.post_chat(rid, user=user, text=txt, emoji=emo)
+                        self._send_json(code, payload)
+                        return
+
                 if path == "/api/now-playing/stop":
                     subsonic.catalog.clear_now_playing(user.id if user else 0)
                     self._send_json(200, {"ok": True})
@@ -3339,6 +3479,13 @@ def create_server(
                         self._send_json(404, {"error": "Utilisateur introuvable."})
                         return
                     self._send_json(200, {"deleted": uid})
+                    return
+
+                m_room_del = re.match(r"^/api/rooms/([A-Za-z0-9_-]{2,40})$", parsed.path)
+                if m_room_del:
+                    rid = m_room_del.group(1)
+                    code, payload = rooms.delete_room(rid, user=user)
+                    self._send_json(code, payload)
                     return
 
                 m_pl = re.match(r"^/api/playlists/(\d+)$", parsed.path)
