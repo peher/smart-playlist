@@ -646,3 +646,109 @@ def search_artists(tracks: Sequence[Track], query: str, limit: int = 20) -> List
         key=lambda kv: (0 if kv[0].startswith(q) else 1, -len(kv[1]), kv[0]),
     )
     return [(display_name[ak], trs) for ak, trs in ranked[:limit]]
+
+
+def generate_journey_playlist(
+    tracks: Sequence[Track],
+    start_track: Track,
+    end_track: Track,
+    steps: int = 12,
+    max_per_artist: int = 1,
+    exclude_paths: Optional[set[str]] = None,
+) -> List[Track]:
+    """Build a smooth acoustic bridge from `start_track` (A) to `end_track` (B).
+
+    Each intermediate step interpolates BPM, energy, brightness, groove, acousticness,
+    vocalness, onset density and spectral balance along t in (0, 1) while minimizing
+    step-to-step acoustic & Camelot harmonic transition costs.
+    """
+    steps = max(3, min(30, int(steps)))
+    if start_track.path == end_track.path:
+        return [start_track]
+
+    def _feat_vec(tr: Track) -> Tuple[float, ...]:
+        bpm_norm = (tr.bpm / 180.0) if tr.bpm > 0 else 0.55
+        return (
+            bpm_norm,
+            float(tr.energy or 0.0),
+            float(tr.brightness or 0.0),
+            float(tr.groove or 0.0),
+            float(tr.acousticness or 0.5),
+            float(tr.vocalness or 0.5),
+            min(1.0, float(tr.onset_density or 0.0) / 5.5),
+            float(tr.bass_ratio or 0.33),
+            float(tr.treble_ratio or 0.33),
+        )
+
+    weights = (1.6, 2.0, 1.2, 1.3, 1.5, 1.1, 1.0, 0.8, 0.8)
+    va = _feat_vec(start_track)
+    vb = _feat_vec(end_track)
+
+    base_pool = [
+        t
+        for t in tracks
+        if t.analyzed
+        and t.path != start_track.path
+        and t.path != end_track.path
+        and (not exclude_paths or t.path not in exclude_paths)
+    ]
+    long_pool = [t for t in base_pool if t.duration <= 0 or t.duration >= 45.0]
+    pool = long_pool if len(long_pool) >= max(2, steps - 2) else base_pool
+    if not pool:
+        return [start_track, end_track]
+
+    pool_vecs = [(t, _feat_vec(t)) for t in pool]
+    used_paths = {start_track.path, end_track.path}
+    artist_counts: Dict[str, int] = {}
+    for anchor in (start_track, end_track):
+        ak = normalize_search(anchor.artist) or anchor.path
+        artist_counts[ak] = artist_counts.get(ak, 0) + 1
+
+    journey: List[Track] = [start_track]
+    inner_steps = steps - 2
+
+    for k in range(1, inner_steps + 1):
+        t_frac = k / float(steps - 1)
+        target = tuple(va[i] * (1.0 - t_frac) + vb[i] * t_frac for i in range(len(va)))
+        prev = journey[-1]
+
+        best_tr: Optional[Track] = None
+        best_cost = float("inf")
+        for cand, cv in pool_vecs:
+            if cand.path in used_paths:
+                continue
+            ak = normalize_search(cand.artist) or cand.path
+            if max_per_artist > 0 and artist_counts.get(ak, 0) >= max_per_artist:
+                continue
+            interp_dist = math.sqrt(sum(weights[i] * (cv[i] - target[i]) ** 2 for i in range(len(va))))
+            step_cost = track_acoustic_distance(prev, cand) * 0.45 + camelot_transition_cost(prev, cand) * 0.25
+            # Last intermediate step should also transition smoothly into end_track
+            end_bonus = (
+                track_acoustic_distance(cand, end_track) * 0.35
+                + camelot_transition_cost(cand, end_track) * 0.20
+            ) if k == inner_steps else 0.0
+            total = interp_dist + step_cost + end_bonus
+            if total < best_cost:
+                best_cost = total
+                best_tr = cand
+
+        # Relax artist cap if no candidate matched
+        if best_tr is None and max_per_artist > 0:
+            for cand, cv in pool_vecs:
+                if cand.path in used_paths:
+                    continue
+                interp_dist = math.sqrt(sum(weights[i] * (cv[i] - target[i]) ** 2 for i in range(len(va))))
+                step_cost = track_acoustic_distance(prev, cand) * 0.45
+                if interp_dist + step_cost < best_cost:
+                    best_cost = interp_dist + step_cost
+                    best_tr = cand
+
+        if best_tr is None:
+            break
+        journey.append(best_tr)
+        used_paths.add(best_tr.path)
+        ak = normalize_search(best_tr.artist) or best_tr.path
+        artist_counts[ak] = artist_counts.get(ak, 0) + 1
+
+    journey.append(end_track)
+    return journey

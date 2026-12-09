@@ -51,16 +51,24 @@ from .db import (
     Track,
     _row_to_track,
     add_tracks_to_playlist,
+    create_recommendation,
+    create_share_link,
     delete_playlist,
+    delete_recommendation,
+    delete_share_link,
     get_cached_lyrics,
     get_personal_stats,
     get_playlist,
     get_playlist_track_paths,
     get_recent_plays,
+    get_share_link,
     get_starred_items,
     get_starred_keys,
     get_stats,
+    increment_share_views,
     list_playlists,
+    list_recommendations,
+    list_share_links,
     load_tracks,
     normalize_search,
     open_db,
@@ -72,6 +80,7 @@ from .db import (
     save_playlist,
     star_item,
     sync_library,
+    toggle_recommendation_like,
     unstar_item,
     update_playlist_collaborative,
     update_playlist_visibility,
@@ -81,6 +90,7 @@ from .engine import (
     CustomCriteria,
     camelot_transition_cost,
     generate_custom_playlist,
+    generate_journey_playlist,
     generate_mood_playlist,
     generate_similar_playlist,
     order_tracks,
@@ -88,6 +98,14 @@ from .engine import (
     search_tracks,
     track_acoustic_distance,
 )
+from .extras import (
+    query_blend,
+    query_random_album,
+    query_time_machine,
+    render_guest_share_html,
+    resolve_share_tracks,
+)
+from .quiz import QuizManager
 from .rooms import ListeningRoomManager, is_personal_broadcast_allowed
 from .subsonic import (
     SubsonicDispatcher,
@@ -134,19 +152,52 @@ PWA_MANIFEST_BYTES = json.dumps(
 ).encode("utf-8")
 
 PWA_SW_JS = (
-    b"const CACHE_NAME = 'smartpl-static-v1';\n"
+    b"const CACHE_NAME = 'smartpl-static-v2';\n"
+    b"const OFFLINE_CACHE = 'smartpl-offline-v1';\n"
     b"const STATIC_ASSETS = ['/manifest.json', '/favicon.ico', '/icon-192.png', '/icon-512.png'];\n"
     b"self.addEventListener('install', ev => {\n"
     b"  ev.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(STATIC_ASSETS)).catch(() => {}));\n"
     b"  self.skipWaiting();\n"
     b"});\n"
     b"self.addEventListener('activate', ev => {\n"
-    b"  ev.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))));\n"
+    b"  ev.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE_NAME && k !== OFFLINE_CACHE).map(k => caches.delete(k)))));\n"
     b"  self.clients.claim();\n"
     b"});\n"
+    b"async function serveCachedAudio(req) {\n"
+    b"  const cache = await caches.open(OFFLINE_CACHE);\n"
+    b"  const hit = await cache.match(req.url);\n"
+    b"  if (!hit) return fetch(req);\n"
+    b"  const range = req.headers.get('Range');\n"
+    b"  if (!range) return hit;\n"
+    b"  const buf = await hit.arrayBuffer();\n"
+    b"  const total = buf.byteLength;\n"
+    b"  const m = /bytes=(\\d*)-(\\d*)/.exec(range);\n"
+    b"  if (!m) return hit;\n"
+    b"  const start = m[1] ? parseInt(m[1], 10) : 0;\n"
+    b"  const end = m[2] ? Math.min(total - 1, parseInt(m[2], 10)) : total - 1;\n"
+    b"  if (start >= total || start > end) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + total } });\n"
+    b"  const slice = buf.slice(start, end + 1);\n"
+    b"  return new Response(slice, {\n"
+    b"    status: 206,\n"
+    b"    headers: {\n"
+    b"      'Content-Type': hit.headers.get('Content-Type') || 'audio/mpeg',\n"
+    b"      'Content-Length': String(slice.byteLength),\n"
+    b"      'Content-Range': 'bytes ' + start + '-' + end + '/' + total,\n"
+    b"      'Accept-Ranges': 'bytes',\n"
+    b"    },\n"
+    b"  });\n"
+    b"}\n"
     b"self.addEventListener('fetch', ev => {\n"
     b"  const url = new URL(ev.request.url);\n"
-    b"  if (ev.request.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/rest/')) return;\n"
+    b"  if (ev.request.method !== 'GET' || url.pathname.startsWith('/rest/')) return;\n"
+    b"  if (url.pathname === '/api/audio') {\n"
+    b"    ev.respondWith(serveCachedAudio(ev.request));\n"
+    b"    return;\n"
+    b"  }\n"
+    b"  if (url.pathname === '/api/cover') {\n"
+    b"    ev.respondWith(caches.open(OFFLINE_CACHE).then(c => c.match(ev.request.url)).then(r => r || fetch(ev.request)));\n"
+    b"    return;\n"
+    b"  }\n"
     b"  if (STATIC_ASSETS.includes(url.pathname)) {\n"
     b"    ev.respondWith(caches.match(ev.request).then(r => r || fetch(ev.request)));\n"
     b"  }\n"
@@ -2151,6 +2202,7 @@ def create_server(
     """Create a configured ThreadingHTTPServer for smart-playlist."""
     cache = _RuntimeCache(db_path=db_path, library_dir=library_dir)
     rooms = ListeningRoomManager()
+    quiz_mgr = QuizManager()
 
     def _on_subsonic_now_playing(user: Optional[User], track: Track, client: str) -> None:
         if client != "Web" and user is not None and is_personal_broadcast_allowed(user):
@@ -2493,8 +2545,78 @@ def create_server(
                 self._send_bytes(200, "text/html; charset=utf-8", html)
                 return
 
+            m_share_page = re.match(r"^/s/([A-Za-z0-9]{4,32})$", path)
+            if m_share_page:
+                self._send_bytes(200, "text/html; charset=utf-8", render_guest_share_html(m_share_page.group(1)))
+                return
+
             conn = open_db(db_path)
             try:
+                m_pub_share = re.match(r"^/api/public/share/([A-Za-z0-9]{4,32})(?:/(audio|cover)/(\d+))?$", path)
+                if m_pub_share:
+                    tok = m_pub_share.group(1)
+                    sub_kind = m_pub_share.group(2)
+                    sub_idx = int(m_pub_share.group(3)) if m_pub_share.group(3) is not None else None
+                    sh = get_share_link(conn, tok)
+                    if not sh:
+                        self._send_json(404, {"error": "Lien de partage introuvable ou révoqué."})
+                        return
+                    if sh["expired"]:
+                        self._send_json(410, {"error": "Ce lien de partage a expiré."})
+                        return
+                    trs = resolve_share_tracks(
+                        conn,
+                        sh,
+                        lambda c, pl, st: _resolve_playlist_tracks(c, pl, st, user=None, analyzed_tracks=cache.get_analyzed_tracks(c)),
+                    )
+                    if not trs:
+                        self._send_json(404, {"error": "Contenu partagé introuvable."})
+                        return
+                    if sub_kind is None:
+                        increment_share_views(conn, tok)
+                        self._send_json(
+                            200,
+                            {
+                                "token": tok,
+                                "item_type": sh["item_type"],
+                                "title": sh["title"],
+                                "creator_name": sh["creator_name"],
+                                "expires_at": sh["expires_at"],
+                                "views": sh["views"] + 1,
+                                "tracks": [
+                                    {
+                                        "index": idx,
+                                        "artist": t.artist,
+                                        "album": t.album,
+                                        "title": t.title,
+                                        "year": t.year,
+                                        "duration": round(t.duration, 1),
+                                        "audio_url": f"/api/public/share/{tok}/audio/{idx}",
+                                        "cover_url": f"/api/public/share/{tok}/cover/{idx}",
+                                    }
+                                    for idx, t in enumerate(trs)
+                                ],
+                            },
+                        )
+                        return
+                    if sub_idx is None or sub_idx < 0 or sub_idx >= len(trs):
+                        self._send_json(404, {"error": "Piste introuvable dans ce partage."})
+                        return
+                    target_tr = trs[sub_idx]
+                    if sub_kind == "audio":
+                        if not os.path.isfile(target_tr.path):
+                            self._send_json(404, {"error": "Fichier audio absent sur disque."})
+                            return
+                        self._stream_audio_file(target_tr.path)
+                        return
+                    art = cache.get_cover(target_tr.path, size=480)
+                    if not art:
+                        self._send_json(404, {"error": "Pas de pochette"})
+                        return
+                    mime, data, etag = art
+                    self._send_bytes(200, mime, data, {"Cache-Control": "public, max-age=86400", "ETag": etag})
+                    return
+
                 if path == "/api/auth/me":
                     auth_active, user = self._resolve_auth(conn)
                     can_bc = is_personal_broadcast_allowed(user) if (not auth_active or user is not None) else False
@@ -2662,6 +2784,105 @@ def create_server(
                         return
                     refresh = (qs.get("refresh", ["0"])[0] or "0") == "1"
                     self._send_json(200, _fetch_lyrics(conn, _row_to_track(row), refresh=refresh))
+                    return
+
+                if path == "/api/random-album":
+                    g_f = (qs.get("genre", [""])[0] or "").strip()
+                    dec_raw = (qs.get("decade", [""])[0] or "").strip()
+                    dec_i = int(dec_raw) if dec_raw.isdigit() else None
+                    unp = (qs.get("unplayed", ["0"])[0] or "0") == "1"
+                    alb_res = query_random_album(
+                        conn, cache.get_albums_base(conn), genre=g_f, decade=dec_i, unplayed=unp, user=user
+                    )
+                    if not alb_res:
+                        self._send_json(404, {"error": "Aucun album ne correspond à ces filtres."})
+                        return
+                    self._send_json(200, alb_res)
+                    return
+
+                if path == "/api/time-machine":
+                    yr_raw = (qs.get("year", [""])[0] or "").strip()
+                    yr_i = int(yr_raw) if yr_raw.isdigit() else None
+                    self._send_json(200, query_time_machine(conn, cache.get_albums_base(conn), year=yr_i, user=user))
+                    return
+
+                if path == "/api/blend/users":
+                    all_u = [u for u in list_users(conn) if u.is_active and (user is None or u.id != user.id)]
+                    self._send_json(
+                        200,
+                        {
+                            "users": [
+                                {"id": u.id, "username": u.username, "display_name": u.display_name or u.username}
+                                for u in all_u
+                            ]
+                        },
+                    )
+                    return
+
+                if path == "/api/blend":
+                    if user is None:
+                        self._send_json(400, {"error": "Le Mix Duo nécessite le mode multi-utilisateurs."})
+                        return
+                    oid_raw = (qs.get("other_user_id", [""])[0] or "").strip()
+                    if not oid_raw.isdigit():
+                        self._send_json(400, {"error": "Paramètre other_user_id requis."})
+                        return
+                    other_u = get_user_by_id(conn, int(oid_raw))
+                    if not other_u or not other_u.is_active:
+                        self._send_json(404, {"error": "Utilisateur introuvable."})
+                        return
+                    self._send_json(
+                        200,
+                        query_blend(conn, me=user, other=other_u, analyzed_tracks=cache.get_analyzed_tracks(conn)),
+                    )
+                    return
+
+                if path == "/api/recommendations":
+                    recs = list_recommendations(conn, viewer_user_id=user.id if user else None, limit=100)
+                    for rec in recs:
+                        rec["can_delete"] = (user is None) or (user.role == "admin") or (rec["user_id"] == user.id)
+                    self._send_json(200, {"recommendations": recs})
+                    return
+
+                if path == "/api/shares":
+                    is_adm = (user is None) or (user.role == "admin")
+                    links = list_share_links(conn, created_by=user.id if user else None, is_admin=is_adm)
+                    self._send_json(200, {"shares": links})
+                    return
+
+                m_room_quiz = re.match(r"^/api/rooms/([A-Za-z0-9_-]{2,40})/quiz$", path)
+                if m_room_quiz:
+                    qid = quiz_mgr.get_room_quiz_id(m_room_quiz.group(1))
+                    snap = quiz_mgr.get_quiz(qid, user=user) if qid else None
+                    self._send_json(200, {"quiz": snap})
+                    return
+
+                m_quiz_audio = re.match(r"^/api/quiz/([A-Za-z0-9_-]{4,24})/audio/(\d+)$", path)
+                if m_quiz_audio:
+                    qid = m_quiz_audio.group(1)
+                    ridx = int(m_quiz_audio.group(2))
+                    fpath = quiz_mgr.get_round_audio_path(qid, ridx)
+                    if not fpath or not os.path.isfile(fpath):
+                        self._send_json(404, {"error": "Extrait audio indisponible."})
+                        return
+                    self._stream_audio_file(fpath)
+                    return
+
+                m_quiz_get = re.match(r"^/api/quiz/([A-Za-z0-9_-]{4,24})$", path)
+                if m_quiz_get:
+                    qid = m_quiz_get.group(1)
+                    since_raw = qs.get("since_version", [""])[0]
+                    since_v = int(since_raw) if since_raw.isdigit() else None
+                    try:
+                        wait_s = min(12.0, max(0.0, float(qs.get("wait", ["0"])[0] or 0.0)))
+                    except ValueError:
+                        wait_s = 0.0
+                    conn.close()
+                    snap = quiz_mgr.get_quiz(qid, user=user, since_version=since_v, wait_sec=wait_s)
+                    if not snap:
+                        self._send_json(404, {"error": "Partie de Blind Test introuvable."})
+                        return
+                    self._send_json(200, snap)
                     return
 
                 if path == "/api/rooms":
@@ -3131,6 +3352,212 @@ def create_server(
                     self._send_json(202 if started else 200, {"started": started, **st})
                     return
 
+                if path == "/api/journey":
+                    sp = str(body.get("start_path") or "").strip()
+                    ep = str(body.get("end_path") or "").strip()
+                    if not sp or not ep:
+                        self._send_json(400, {"error": "Choisissez un morceau de départ (A) et un morceau d'arrivée (B)."})
+                        return
+                    analyzed = cache.get_analyzed_tracks(conn)
+                    by_p = {t.path: t for t in analyzed}
+                    tr_a = by_p.get(sp)
+                    tr_b = by_p.get(ep)
+                    if not tr_a or not tr_b:
+                        self._send_json(400, {"error": "Les deux morceaux doivent être analysés acoustiquement."})
+                        return
+                    steps = int(body.get("steps") or 12)
+                    max_art = int(body.get("max_per_artist") if body.get("max_per_artist") is not None else 1)
+                    excl = get_playlist_track_paths(conn) if bool(body.get("exclude_used", False)) else None
+                    pl = generate_journey_playlist(
+                        analyzed, tr_a, tr_b, steps=steps, max_per_artist=max_art, exclude_paths=excl
+                    )
+                    tot_dur = sum(t.duration for t in pl)
+                    tot_sz = sum(t.size for t in pl)
+                    bpms = [t.bpm for t in pl if t.bpm > 0]
+                    self._send_json(
+                        200,
+                        {
+                            "kind": "journey",
+                            "order_mode": "journey",
+                            "params": {"start_path": sp, "end_path": ep, "steps": steps},
+                            "summary": {
+                                "count": len(pl),
+                                "total_duration": round(tot_dur, 1),
+                                "total_size": tot_sz,
+                                "avg_bpm": round(sum(bpms) / len(bpms), 1) if bpms else 0.0,
+                                "avg_energy": round(sum(t.energy for t in pl) / len(pl), 2) if pl else 0.0,
+                            },
+                            "tracks": [_track_to_dict(t) for t in pl],
+                        },
+                    )
+                    return
+
+                if path == "/api/recommendations":
+                    itype = str(body.get("item_type") or "track").strip()
+                    ikey = str(body.get("item_key") or "").strip()
+                    note = str(body.get("note") or "").strip()
+                    if not ikey:
+                        self._send_json(400, {"error": "item_key requis."})
+                        return
+                    art = str(body.get("artist") or "").strip()
+                    alb = str(body.get("album") or "").strip()
+                    tit = str(body.get("title") or "").strip()
+                    cov = str(body.get("cover_path") or "").strip()
+                    if itype == "track":
+                        r = conn.execute("SELECT * FROM tracks WHERE path = ?", (ikey,)).fetchone()
+                        if not r:
+                            self._send_json(404, {"error": "Morceau introuvable."})
+                            return
+                        art = art or r["artist"] or "Artiste inconnu"
+                        alb = alb or r["album"] or ""
+                        tit = tit or r["title"] or os.path.basename(ikey)
+                        cov = cov or ikey
+                    elif itype == "album":
+                        if "|||" in ikey and (not art or not alb):
+                            art, alb = ikey.split("|||", 1)
+                        if not cov:
+                            r = conn.execute(
+                                "SELECT path FROM tracks WHERE (CASE WHEN artist='' THEN 'Artiste inconnu' ELSE artist END)=? AND (CASE WHEN album='' THEN 'Album inconnu' ELSE album END)=? LIMIT 1",
+                                (art, alb),
+                            ).fetchone()
+                            if r:
+                                cov = r["path"]
+                        tit = tit or alb
+                    try:
+                        rec = create_recommendation(
+                            conn,
+                            user_id=user.id if user else None,
+                            item_type=itype,
+                            item_key=ikey,
+                            artist=art,
+                            album=alb,
+                            title=tit,
+                            cover_path=cov,
+                            note=note,
+                        )
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    rec["can_delete"] = True
+                    self._send_json(200, {"recommendation": rec})
+                    return
+
+                m_rec_like = re.match(r"^/api/recommendations/(\d+)/like$", path)
+                if m_rec_like:
+                    if user is None:
+                        self._send_json(400, {"error": "Connectez-vous pour aimer une pépite."})
+                        return
+                    try:
+                        liked, cnt = toggle_recommendation_like(conn, int(m_rec_like.group(1)), user.id)
+                    except KeyError as exc:
+                        self._send_json(404, {"error": str(exc)})
+                        return
+                    self._send_json(200, {"liked": liked, "like_count": cnt})
+                    return
+
+                if path == "/api/shares":
+                    itype = str(body.get("item_type") or "").strip()
+                    ikey = str(body.get("item_key") or "").strip()
+                    title = str(body.get("title") or "").strip()
+                    exp_raw = body.get("expires_days", 7)
+                    exp_days = float(exp_raw) if exp_raw not in (None, "") else 7.0
+                    if itype == "playlist" and ikey.isdigit():
+                        pl_obj, _ = get_playlist(conn, int(ikey))
+                        if not pl_obj or not self._can_view_playlist(pl_obj, user):
+                            self._send_json(404, {"error": "Playlist introuvable ou privée."})
+                            return
+                        title = title or pl_obj.name
+                    elif itype == "track":
+                        r = conn.execute("SELECT artist, title FROM tracks WHERE path = ?", (ikey,)).fetchone()
+                        if not r:
+                            self._send_json(404, {"error": "Morceau introuvable."})
+                            return
+                        title = title or f"{r['artist']} — {r['title']}"
+                    elif itype == "album":
+                        if "|||" not in ikey:
+                            self._send_json(400, {"error": "Clé d'album invalide."})
+                            return
+                        a1, a2 = ikey.split("|||", 1)
+                        title = title or f"{a1} — {a2}"
+                    else:
+                        self._send_json(400, {"error": "Type de partage invalide."})
+                        return
+                    sh = create_share_link(
+                        conn,
+                        item_type=itype,
+                        item_key=ikey,
+                        title=title,
+                        created_by=user.id if user else None,
+                        expires_days=exp_days if exp_days > 0 else None,
+                    )
+                    self._send_json(200, {"share": sh})
+                    return
+
+                if path == "/api/quiz/start":
+                    src = str(body.get("source") or "all").strip().lower()
+                    room_id = str(body.get("room_id") or "").strip()
+                    rounds_n = int(body.get("rounds") or 10)
+                    clip_s = int(body.get("clip_sec") or 25)
+                    genre_f = str(body.get("genre") or "").strip()
+                    dec_raw = body.get("decade")
+                    pl_id_raw = body.get("playlist_id")
+
+                    cands: List[Track] = []
+                    if src == "playlist" and pl_id_raw is not None and str(pl_id_raw).isdigit():
+                        pl_obj, st_trs = get_playlist(conn, int(pl_id_raw))
+                        if pl_obj and self._can_view_playlist(pl_obj, user):
+                            cands = _resolve_playlist_tracks(
+                                conn, pl_obj, st_trs, user=user, analyzed_tracks=cache.get_analyzed_tracks(conn)
+                            )
+                    elif src == "favorites" and user is not None:
+                        rows = conn.execute(
+                            """
+                            SELECT t.* FROM user_stars us
+                            JOIN tracks t ON t.path = us.item_key
+                            WHERE us.user_id = ? AND us.item_type = 'track'
+                            """,
+                            (user.id,),
+                        ).fetchall()
+                        cands = [_row_to_track(r) for r in rows]
+                    else:
+                        where = ["artist != ''", "title != ''", "duration >= 20"]
+                        args: List[Any] = []
+                        if dec_raw not in (None, "") and str(dec_raw).isdigit():
+                            d0 = int(dec_raw)
+                            where.append("year IS NOT NULL AND year >= ? AND year < ?")
+                            args.extend([d0, d0 + 10])
+                        rows = conn.execute(
+                            f"SELECT * FROM tracks WHERE {' AND '.join(where)} ORDER BY RANDOM() LIMIT 600",
+                            tuple(args),
+                        ).fetchall()
+                        cands = [_row_to_track(r) for r in rows]
+                        if genre_f:
+                            gk = normalize_search(genre_f)
+                            cands = [t for t in cands if gk in normalize_search(t.genre)]
+
+                    code, payload = quiz_mgr.start_quiz(
+                        user=user,
+                        candidate_tracks=[_track_to_dict(t) for t in cands],
+                        num_rounds=rounds_n,
+                        clip_sec=clip_s,
+                        room_id=room_id,
+                    )
+                    if code == 200 and room_id:
+                        who = (user.display_name or user.username) if user else "Local"
+                        rooms.post_chat(room_id, user=user, text=f"🎯 Blind Test lancé ({payload['total_rounds']} manches) — cliquez sur « Blind Test » pour jouer !")
+                    self._send_json(code, payload)
+                    return
+
+                m_quiz_act = re.match(r"^/api/quiz/([A-Za-z0-9_-]{4,24})/(guess|next)$", path)
+                if m_quiz_act:
+                    qid, qact = m_quiz_act.group(1), m_quiz_act.group(2)
+                    if qact == "guess":
+                        code, payload = quiz_mgr.submit_guess(qid, user=user, guess_text=str(body.get("guess") or ""))
+                    else:
+                        code, payload = quiz_mgr.reveal_or_next(qid, user=user, action=str(body.get("action") or "next"))
+                    self._send_json(code, payload)
+                    return
+
                 if path == "/api/rooms":
                     rname = str(body.get("name") or "").strip()
                     rmode = str(body.get("mode") or "dj").strip().lower()
@@ -3495,6 +3922,34 @@ def create_server(
                         self._send_json(404, {"error": "Utilisateur introuvable."})
                         return
                     self._send_json(200, {"deleted": uid})
+                    return
+
+                m_rec_del = re.match(r"^/api/recommendations/(\d+)$", parsed.path)
+                if m_rec_del:
+                    rid = int(m_rec_del.group(1))
+                    row = conn.execute("SELECT user_id FROM recommendations WHERE id = ?", (rid,)).fetchone()
+                    if not row:
+                        self._send_json(404, {"error": "Recommandation introuvable."})
+                        return
+                    if user is not None and user.role != "admin" and row["user_id"] != user.id:
+                        self._send_json(403, {"error": "Seul l'auteur ou un admin peut supprimer cette pépite."})
+                        return
+                    delete_recommendation(conn, rid)
+                    self._send_json(200, {"deleted": rid})
+                    return
+
+                m_sh_del = re.match(r"^/api/shares/([A-Za-z0-9]{4,32})$", parsed.path)
+                if m_sh_del:
+                    tok = m_sh_del.group(1)
+                    sh = get_share_link(conn, tok)
+                    if not sh:
+                        self._send_json(404, {"error": "Lien de partage introuvable."})
+                        return
+                    if user is not None and user.role != "admin" and sh["created_by"] != user.id:
+                        self._send_json(403, {"error": "Seul le créateur ou un admin peut révoquer ce lien."})
+                        return
+                    delete_share_link(conn, tok)
+                    self._send_json(200, {"deleted": tok})
                     return
 
                 m_room_del = re.match(r"^/api/rooms/([A-Za-z0-9_-]{2,40})$", parsed.path)

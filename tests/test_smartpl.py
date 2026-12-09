@@ -1013,6 +1013,138 @@ def main() -> None:
                 assert he.code == 403
             op_alice.open(urllib.request.Request(f"{burl}/api/rooms/{dj_id}", method="DELETE"))
 
+            # 8d. Expansion Pack II: Journey A->B, Random Album, Time Machine, Blend, Gems, Guest Shares, Blind Test
+            # Musical Journey A -> B
+            calm_path = by_title["Douceur Matinale"].path
+            jr_res = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/journey",
+                data=json.dumps({"start_path": calm_path, "end_path": gm_path, "steps": 5, "max_per_artist": 0}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert jr_res["kind"] == "journey" and len(jr_res["tracks"]) == 5, jr_res
+            assert jr_res["tracks"][0]["path"] == calm_path and jr_res["tracks"][-1]["path"] == gm_path
+
+            # Random Surprise Album
+            rand_alb = json.loads(op_alice.open(f"{burl}/api/random-album?genre=Electronic").read().decode("utf-8"))
+            assert rand_alb["artist"] in ("Daft Punk", "Justice") and len(rand_alb["tracks"]) == 1, rand_alb
+
+            # Time Machine
+            tm = json.loads(op_alice.open(f"{burl}/api/time-machine").read().decode("utf-8"))
+            assert tm["years"] and tm["selected_year"] is not None and len(tm["albums"]) >= 1, tm
+
+            # Mix Duo (Blend)
+            b_users = json.loads(op_alice.open(f"{burl}/api/blend/users").read().decode("utf-8"))["users"]
+            pat_u = next(u for u in b_users if u["username"] == "pat")
+            blend = json.loads(op_alice.open(f"{burl}/api/blend?other_user_id={pat_u['id']}").read().decode("utf-8"))
+            assert 0 <= blend["compatibility"] <= 100 and len(blend["blend_tracks"]) >= 1, blend
+
+            # Recommendations Wall ("Mur des pépites")
+            rec_created = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/recommendations",
+                data=json.dumps({"item_type": "track", "item_key": gm_path, "note": "Un classique absolu !"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))["recommendation"]
+            rec_id = rec_created["id"]
+            rec_like = json.loads(op_bob.open(urllib.request.Request(
+                f"{burl}/api/recommendations/{rec_id}/like",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert rec_like["liked"] is True and rec_like["like_count"] == 1
+            recs_all = json.loads(op_bob.open(f"{burl}/api/recommendations").read().decode("utf-8"))["recommendations"]
+            assert any(r["id"] == rec_id and r["note"] == "Un classique absolu !" for r in recs_all)
+            try:
+                op_bob.open(urllib.request.Request(f"{burl}/api/recommendations/{rec_id}", method="DELETE"))
+                assert False, "Bob must get 403 deleting Alice's recommendation"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+            op_alice.open(urllib.request.Request(f"{burl}/api/recommendations/{rec_id}", method="DELETE"))
+
+            # Guest Share Link (unauthenticated guest player + 206 audio stream + revocation)
+            sh_created = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/shares",
+                data=json.dumps({"item_type": "album", "item_key": "Noir Désir|||Tostaky", "expires_days": 7}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))["share"]
+            sh_tok = sh_created["token"]
+            guest_html = urllib.request.urlopen(f"{burl}/s/{sh_tok}").read().decode("utf-8")
+            assert "smart-playlist" in guest_html and sh_tok in guest_html
+            guest_meta = json.loads(urllib.request.urlopen(f"{burl}/api/public/share/{sh_tok}").read().decode("utf-8"))
+            assert len(guest_meta["tracks"]) == 2 and guest_meta["views"] == 1
+            assert all("path" not in t for t in guest_meta["tracks"]), "Guest API must not leak filesystem paths"
+            req_g_aud = urllib.request.Request(f"{burl}/api/public/share/{sh_tok}/audio/0", headers={"Range": "bytes=0-255"})
+            with urllib.request.urlopen(req_g_aud) as r_ga:
+                assert r_ga.status == 206 and len(r_ga.read()) == 256
+            try:
+                op_bob.open(urllib.request.Request(f"{burl}/api/shares/{sh_tok}", method="DELETE"))
+                assert False, "Bob must get 403 revoking Alice's share link"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+            op_alice.open(urllib.request.Request(f"{burl}/api/shares/{sh_tok}", method="DELETE"))
+            try:
+                urllib.request.urlopen(f"{burl}/api/public/share/{sh_tok}")
+                assert False, "Revoked share link must return 404"
+            except urllib.error.HTTPError as he:
+                assert he.code == 404
+
+            # Blind Test Musical (anti-spoiler, anti-peek, fuzzy matching, scoring, finish)
+            # Note: test MP3s are ~1.5s long, wait — quiz requires duration >= 20s unless we have a track >= 20s;
+            # let's test fuzzy matcher directly + check quiz start validation + test with synthetic duration update!
+            from smartpl_lib.quiz import fuzzy_match_answer as _fuzzy_match
+            assert _fuzzy_match("Noir Desir", "Noir Désir") is True
+            assert _fuzzy_match("Daft Punk Groove Machine", "Daft Punk") is True
+            assert _fuzzy_match("Daft Punk Groove Machine", "Groove Machine (Remastered 2021)") is True
+            assert _fuzzy_match("Wrong Artist", "Daft Punk") is False
+            # Temporarily set duration=180 on tracks in DB? No, keep DB pristine: test QuizManager directly + HTTP endpoints!
+            conn_q = open_db(db_path)
+            conn_q.execute("UPDATE tracks SET duration = 180.0 WHERE duration < 20.0")
+            conn_q.commit()
+            conn_q.close()
+            qz = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/quiz/start",
+                data=json.dumps({"source": "all", "rounds": 2, "clip_sec": 20}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            qid = qz["id"]
+            assert qz["phase"] == "playing" and qz["round"]["answer"] is None, "Quiz must not spoil answer while playing"
+            # Anti-peek: round 1 audio must be blocked (404) while on round 0
+            try:
+                op_alice.open(f"{burl}/api/quiz/{qid}/audio/1")
+                assert False, "Peeking ahead at round 1 audio must return 404"
+            except urllib.error.HTTPError as he:
+                assert he.code == 404
+            # Current round 0 audio streams cleanly
+            req_qz_a = urllib.request.Request(f"{burl}/api/quiz/{qid}/audio/0", headers={"Range": "bytes=0-255"})
+            with op_alice.open(req_qz_a) as r_qza:
+                assert r_qza.status == 206 and len(r_qza.read()) == 256
+            # Reveal round 0 -> advance to round 1 -> reveal -> finish
+            qz_rev = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/quiz/{qid}/next",
+                data=json.dumps({"action": "reveal"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert qz_rev["phase"] == "reveal" and qz_rev["round"]["answer"] is not None
+            qz_r2 = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/quiz/{qid}/next",
+                data=json.dumps({"action": "next"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert qz_r2["current_round"] == 1 and qz_r2["phase"] == "playing"
+            qz_fin = json.loads(op_alice.open(urllib.request.Request(
+                f"{burl}/api/quiz/{qid}/next",
+                data=json.dumps({"action": "next"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert qz_fin["phase"] == "finished" and len(qz_fin["leaderboard"]) >= 1
+
             # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)
             import xml.etree.ElementTree as ET
 

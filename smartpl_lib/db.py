@@ -224,6 +224,43 @@ CREATE TABLE IF NOT EXISTS track_lyrics (
     fetched_at REAL NOT NULL,
     FOREIGN KEY (track_path) REFERENCES tracks(path) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS recommendations (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER,
+    item_type  TEXT NOT NULL,
+    item_key   TEXT NOT NULL,
+    artist     TEXT NOT NULL DEFAULT '',
+    album      TEXT NOT NULL DEFAULT '',
+    title      TEXT NOT NULL DEFAULT '',
+    cover_path TEXT NOT NULL DEFAULT '',
+    note       TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_recommendations_created ON recommendations(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS recommendation_likes (
+    rec_id     INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (rec_id, user_id),
+    FOREIGN KEY (rec_id)  REFERENCES recommendations(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id)           ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS share_links (
+    token      TEXT PRIMARY KEY,
+    item_type  TEXT NOT NULL,
+    item_key   TEXT NOT NULL,
+    title      TEXT NOT NULL DEFAULT '',
+    created_by INTEGER,
+    created_at REAL NOT NULL,
+    expires_at REAL,
+    views      INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_share_links_owner ON share_links(created_by, created_at DESC);
 """
 
 
@@ -1909,3 +1946,248 @@ def import_analysis_bundle(
         "skipped_up_to_date": skipped_existing,
         "unmatched": unmatched_count,
     }
+
+
+# --- Recommendations Wall ("Mur des pépites") ---
+
+
+def create_recommendation(
+    conn: sqlite3.Connection,
+    user_id: Optional[int],
+    item_type: str,
+    item_key: str,
+    artist: str = "",
+    album: str = "",
+    title: str = "",
+    cover_path: str = "",
+    note: str = "",
+) -> Dict[str, Any]:
+    if item_type not in ("track", "album"):
+        raise ValueError("item_type doit être 'track' ou 'album'.")
+    clean_note = (note or "").strip()[:320]
+    now = time.time()
+    cur = conn.execute(
+        """
+        INSERT INTO recommendations (user_id, item_type, item_key, artist, album, title, cover_path, note, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            int(user_id) if user_id is not None else None,
+            item_type,
+            item_key,
+            (artist or "").strip(),
+            (album or "").strip(),
+            (title or "").strip(),
+            cover_path or "",
+            clean_note,
+            now,
+        ),
+    )
+    conn.commit()
+    rec_id = int(cur.lastrowid)
+    items = list_recommendations(conn, viewer_user_id=user_id, limit=1, rec_id=rec_id)
+    return items[0]
+
+
+def list_recommendations(
+    conn: sqlite3.Connection,
+    viewer_user_id: Optional[int] = None,
+    limit: int = 80,
+    rec_id: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    where = "WHERE r.id = ?" if rec_id is not None else ""
+    args: List[Any] = [int(rec_id)] if rec_id is not None else []
+    args.append(max(1, min(200, int(limit))))
+    rows = conn.execute(
+        f"""
+        SELECT r.*,
+               COALESCE(u.username, 'local') AS username,
+               COALESCE(NULLIF(u.display_name, ''), COALESCE(u.username, 'local')) AS display_name,
+               (SELECT COUNT(*) FROM recommendation_likes rl WHERE rl.rec_id = r.id) AS like_count
+        FROM recommendations r
+        LEFT JOIN users u ON u.id = r.user_id
+        {where}
+        ORDER BY r.created_at DESC
+        LIMIT ?
+        """,
+        tuple(args),
+    ).fetchall()
+    liked_ids: set[int] = set()
+    if viewer_user_id is not None and rows:
+        liked_rows = conn.execute(
+            "SELECT rec_id FROM recommendation_likes WHERE user_id = ?",
+            (int(viewer_user_id),),
+        ).fetchall()
+        liked_ids = {int(lr["rec_id"]) for lr in liked_rows}
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        rid = int(r["id"])
+        out.append(
+            {
+                "id": rid,
+                "user_id": r["user_id"],
+                "username": r["username"],
+                "display_name": r["display_name"],
+                "item_type": r["item_type"],
+                "item_key": r["item_key"],
+                "artist": r["artist"],
+                "album": r["album"],
+                "title": r["title"],
+                "cover_path": r["cover_path"],
+                "note": r["note"],
+                "created_at": float(r["created_at"]),
+                "like_count": int(r["like_count"] or 0),
+                "liked": rid in liked_ids,
+            }
+        )
+    return out
+
+
+def toggle_recommendation_like(conn: sqlite3.Connection, rec_id: int, user_id: int) -> Tuple[bool, int]:
+    exists = conn.execute("SELECT 1 FROM recommendations WHERE id = ?", (int(rec_id),)).fetchone()
+    if not exists:
+        raise KeyError("Recommandation introuvable.")
+    has_like = conn.execute(
+        "SELECT 1 FROM recommendation_likes WHERE rec_id = ? AND user_id = ?",
+        (int(rec_id), int(user_id)),
+    ).fetchone()
+    if has_like:
+        conn.execute(
+            "DELETE FROM recommendation_likes WHERE rec_id = ? AND user_id = ?",
+            (int(rec_id), int(user_id)),
+        )
+        liked = False
+    else:
+        conn.execute(
+            "INSERT INTO recommendation_likes (rec_id, user_id, created_at) VALUES (?, ?, ?)",
+            (int(rec_id), int(user_id), time.time()),
+        )
+        liked = True
+    conn.commit()
+    cnt = int(
+        conn.execute("SELECT COUNT(*) FROM recommendation_likes WHERE rec_id = ?", (int(rec_id),)).fetchone()[0]
+    )
+    return liked, cnt
+
+
+def delete_recommendation(conn: sqlite3.Connection, rec_id: int) -> bool:
+    cur = conn.execute("DELETE FROM recommendations WHERE id = ?", (int(rec_id),))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+# --- Guest Share Links (expiring / revocable) ---
+
+
+def create_share_link(
+    conn: sqlite3.Connection,
+    item_type: str,
+    item_key: str,
+    title: str,
+    created_by: Optional[int] = None,
+    expires_days: Optional[float] = 7.0,
+) -> Dict[str, Any]:
+    import secrets as _secrets
+
+    if item_type not in ("track", "album", "playlist"):
+        raise ValueError("item_type doit être 'track', 'album' ou 'playlist'.")
+    token = _secrets.token_urlsafe(9).replace("-", "").replace("_", "")[:12]
+    now = time.time()
+    exp = (now + float(expires_days) * 86400.0) if (expires_days is not None and float(expires_days) > 0) else None
+    conn.execute(
+        """
+        INSERT INTO share_links (token, item_type, item_key, title, created_by, created_at, expires_at, views)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+        """,
+        (token, item_type, item_key, (title or "")[:160], int(created_by) if created_by is not None else None, now, exp),
+    )
+    conn.commit()
+    return get_share_link(conn, token) or {}
+
+
+def get_share_link(conn: sqlite3.Connection, token: str) -> Optional[Dict[str, Any]]:
+    r = conn.execute(
+        """
+        SELECT s.*, COALESCE(u.username, 'local') AS creator_username,
+               COALESCE(NULLIF(u.display_name, ''), COALESCE(u.username, 'local')) AS creator_name
+        FROM share_links s
+        LEFT JOIN users u ON u.id = s.created_by
+        WHERE s.token = ?
+        """,
+        (token,),
+    ).fetchone()
+    if not r:
+        return None
+    exp = r["expires_at"]
+    expired = bool(exp is not None and time.time() > float(exp))
+    return {
+        "token": r["token"],
+        "item_type": r["item_type"],
+        "item_key": r["item_key"],
+        "title": r["title"],
+        "created_by": r["created_by"],
+        "creator_username": r["creator_username"],
+        "creator_name": r["creator_name"],
+        "created_at": float(r["created_at"]),
+        "expires_at": float(exp) if exp is not None else None,
+        "expired": expired,
+        "views": int(r["views"] or 0),
+    }
+
+
+def increment_share_views(conn: sqlite3.Connection, token: str) -> None:
+    conn.execute("UPDATE share_links SET views = views + 1 WHERE token = ?", (token,))
+    conn.commit()
+
+
+def list_share_links(conn: sqlite3.Connection, created_by: Optional[int] = None, is_admin: bool = False) -> List[Dict[str, Any]]:
+    if is_admin or created_by is None:
+        rows = conn.execute(
+            """
+            SELECT s.*, COALESCE(u.username, 'local') AS creator_username,
+                   COALESCE(NULLIF(u.display_name, ''), COALESCE(u.username, 'local')) AS creator_name
+            FROM share_links s
+            LEFT JOIN users u ON u.id = s.created_by
+            ORDER BY s.created_at DESC
+            LIMIT 100
+            """
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT s.*, COALESCE(u.username, 'local') AS creator_username,
+                   COALESCE(NULLIF(u.display_name, ''), COALESCE(u.username, 'local')) AS creator_name
+            FROM share_links s
+            LEFT JOIN users u ON u.id = s.created_by
+            WHERE s.created_by = ?
+            ORDER BY s.created_at DESC
+            LIMIT 100
+            """,
+            (int(created_by),),
+        ).fetchall()
+    now = time.time()
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        exp = r["expires_at"]
+        out.append(
+            {
+                "token": r["token"],
+                "item_type": r["item_type"],
+                "item_key": r["item_key"],
+                "title": r["title"],
+                "created_by": r["created_by"],
+                "creator_username": r["creator_username"],
+                "creator_name": r["creator_name"],
+                "created_at": float(r["created_at"]),
+                "expires_at": float(exp) if exp is not None else None,
+                "expired": bool(exp is not None and now > float(exp)),
+                "views": int(r["views"] or 0),
+            }
+        )
+    return out
+
+
+def delete_share_link(conn: sqlite3.Connection, token: str) -> bool:
+    cur = conn.execute("DELETE FROM share_links WHERE token = ?", (token,))
+    conn.commit()
+    return cur.rowcount > 0
