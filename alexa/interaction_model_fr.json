@@ -1,0 +1,227 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "zik p r",
+      "intents": [
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PauseIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ResumeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NextIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PreviousIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StartOverIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ShuffleOnIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ShuffleOffIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.LoopOnIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.LoopOffIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "PlayArtistIntent",
+          "slots": [
+            {
+              "name": "artist",
+              "type": "AMAZON.MusicGroup"
+            }
+          ],
+          "samples": [
+            "joue {artist}",
+            "de jouer {artist}",
+            "mets {artist}",
+            "de mettre {artist}",
+            "lance {artist}",
+            "de lancer {artist}",
+            "écoute {artist}",
+            "joue du {artist}",
+            "mets du {artist}",
+            "joue l'artiste {artist}"
+          ]
+        },
+        {
+          "name": "PlayAlbumIntent",
+          "slots": [
+            {
+              "name": "album",
+              "type": "AMAZON.MusicAlbum"
+            }
+          ],
+          "samples": [
+            "joue l'album {album}",
+            "de jouer l'album {album}",
+            "lance l'album {album}",
+            "de lancer l'album {album}",
+            "mets l'album {album}",
+            "de mettre l'album {album}",
+            "album {album}"
+          ]
+        },
+        {
+          "name": "PlayTrackIntent",
+          "slots": [
+            {
+              "name": "query",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "joue le morceau {query}",
+            "de jouer le morceau {query}",
+            "joue la chanson {query}",
+            "de jouer la chanson {query}",
+            "mets le titre {query}",
+            "de mettre le titre {query}",
+            "lance le titre {query}",
+            "cherche {query}"
+          ]
+        },
+        {
+          "name": "PlayPlaylistIntent",
+          "slots": [
+            {
+              "name": "playlist",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "joue la playlist {playlist}",
+            "de jouer la playlist {playlist}",
+            "lance la playlist {playlist}",
+            "de lancer la playlist {playlist}",
+            "mets la playlist {playlist}",
+            "de mettre la playlist {playlist}",
+            "playlist {playlist}"
+          ]
+        },
+        {
+          "name": "PlayMoodIntent",
+          "slots": [
+            {
+              "name": "mood",
+              "type": "ZIKPR_MOOD"
+            }
+          ],
+          "samples": [
+            "lance une ambiance {mood}",
+            "de lancer une ambiance {mood}",
+            "mets une ambiance {mood}",
+            "de mettre une ambiance {mood}",
+            "un mix {mood}",
+            "lance un mix {mood}",
+            "de la musique {mood}",
+            "mets de la musique {mood}",
+            "ambiance {mood}"
+          ]
+        },
+        {
+          "name": "PlayFavoritesIntent",
+          "slots": [],
+          "samples": [
+            "joue mes favoris",
+            "de jouer mes favoris",
+            "mets mes favoris",
+            "de mettre mes favoris",
+            "lance mes favoris",
+            "de lancer mes favoris",
+            "mes coups de cœur",
+            "mes titres préférés"
+          ]
+        },
+        {
+          "name": "SurpriseAlbumIntent",
+          "slots": [],
+          "samples": [
+            "un album surprise",
+            "mets un album surprise",
+            "de mettre un album surprise",
+            "lance un album surprise",
+            "de lancer un album surprise",
+            "joue un album au hasard",
+            "choisis un album",
+            "surprends-moi"
+          ]
+        },
+        {
+          "name": "PlaySimilarIntent",
+          "slots": [],
+          "samples": [
+            "des titres similaires",
+            "des morceaux similaires",
+            "mets des titres similaires",
+            "de mettre des titres similaires",
+            "lance une radio similaire",
+            "de lancer une radio similaire",
+            "quelque chose de similaire",
+            "dans le même style"
+          ]
+        },
+        {
+          "name": "WhatsPlayingIntent",
+          "slots": [],
+          "samples": [
+            "qu'est-ce qui passe",
+            "c'est quoi ce morceau",
+            "quel est ce titre",
+            "qui chante",
+            "quel est cet artiste",
+            "ce qui est en cours de lecture"
+          ]
+        }
+      ],
+      "types": [
+        {
+          "name": "ZIKPR_MOOD",
+          "values": [
+            { "name": { "value": "calme", "synonyms": ["douce", "détente", "zen", "chill", "relax"] } },
+            { "name": { "value": "énergique", "synonyms": ["dynamique", "sport", "pêche", "rock"] } },
+            { "name": { "value": "soirée", "synonyms": ["fête", "danse", "party"] } },
+            { "name": { "value": "nocturne", "synonyms": ["nuit", "soir", "sombre"] } },
+            { "name": { "value": "focus", "synonyms": ["concentration", "travail", "instrumental"] } },
+            { "name": { "value": "acoustique", "synonyms": ["guitare", "folk"] } },
+            { "name": { "value": "favoris", "synonyms": ["coups de cœur", "préférés"] } },
+            { "name": { "value": "oubliés", "synonyms": ["découverte"] } },
+            { "name": { "value": "nouveautés", "synonyms": ["récent", "récents"] } }
+          ]
+        }
+      ]
+    }
+  }
+}

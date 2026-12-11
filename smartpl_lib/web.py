@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from mutagen.id3 import ID3, ID3NoHeaderError
 
 from . import __version__
+from .alexa import AlexaSkillManager
 from .analyzer import ANALYSIS_VERSION
 from .auth import (
     SESSION_COOKIE_NAME,
@@ -2220,6 +2221,7 @@ def create_server(
     cache = _RuntimeCache(db_path=db_path, library_dir=library_dir)
     rooms = ListeningRoomManager()
     quiz_mgr = QuizManager()
+    alexa = AlexaSkillManager()
 
     def _on_subsonic_now_playing(user: Optional[User], track: Track, client: str) -> None:
         if client != "Web" and user is not None and is_personal_broadcast_allowed(user):
@@ -2310,6 +2312,16 @@ def create_server(
         def _is_https(self) -> bool:
             proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
             return proto == "https"
+
+        def _public_base_url(self) -> str:
+            override = (os.environ.get("SMARTPL_PUBLIC_URL") or "").strip().rstrip("/")
+            if override:
+                return override
+            proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower() or "http"
+            host_hdr = (
+                self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "127.0.0.1:8765"
+            ).split(",")[0].strip()
+            return f"{proto}://{host_hdr}"
 
         def _session_cookie_header(self, token: str, clear: bool = False) -> str:
             max_age = 0 if clear else SESSION_TTL_DAYS * 86400
@@ -2560,6 +2572,25 @@ def create_server(
                     self._send_json(500, {"error": str(exc)})
                     return
                 self._send_bytes(200, "text/html; charset=utf-8", html)
+                return
+
+            m_alexa_media = re.match(r"^/api/alexa/(audio|cover)/([A-Za-z0-9_-]{8,64})$", path)
+            if m_alexa_media:
+                kind, mtok = m_alexa_media.group(1), m_alexa_media.group(2)
+                fpath = alexa.resolve_media_token(mtok)
+                if not fpath or not os.path.isfile(fpath):
+                    self._send_json(404, {"error": "Média Alexa expiré ou introuvable."})
+                    return
+                if kind == "audio":
+                    self._stream_audio_file(fpath)
+                    return
+                art = cache.get_cover(fpath, size=512)
+                if not art:
+                    ctype, data = _get_pwa_icon(512)
+                    self._send_bytes(200, ctype, data, {"Cache-Control": "public, max-age=86400"})
+                    return
+                mime, data, etag = art
+                self._send_bytes(200, mime, data, {"Cache-Control": "public, max-age=86400", "ETag": etag})
                 return
 
             m_share_page = re.match(r"^/s/([A-Za-z0-9]{4,32})$", path)
@@ -3234,9 +3265,70 @@ def create_server(
             finally:
                 conn.close()
 
+        def do_HEAD(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            m_alexa_media = re.match(r"^/api/alexa/(audio|cover)/([A-Za-z0-9_-]{8,64})$", parsed.path)
+            if m_alexa_media:
+                kind, mtok = m_alexa_media.group(1), m_alexa_media.group(2)
+                fpath = alexa.resolve_media_token(mtok)
+                if not fpath or not os.path.isfile(fpath):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                if kind == "audio":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/mpeg")
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(os.path.getsize(fpath)))
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.end_headers()
+                return
+            self.send_response(405)
+            self.end_headers()
+
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+
+            if path == "/api/alexa":
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                if length <= 0 or length > 2_000_000:
+                    self._send_json(400, {"error": "Corps Alexa invalide."})
+                    return
+                raw_body = self.rfile.read(length)
+                try:
+                    alexa_body = json.loads(raw_body.decode("utf-8"))
+                    if not isinstance(alexa_body, dict):
+                        raise ValueError("JSON objet requis")
+                except Exception:
+                    self._send_json(400, {"error": "JSON Alexa invalide."})
+                    return
+                ok_sig, err_sig = alexa.verifier.verify(self.headers, raw_body, alexa_body)
+                if not ok_sig:
+                    self._send_json(400, {"error": err_sig or "Signature Alexa invalide."})
+                    return
+                conn = open_db(db_path)
+                try:
+                    resp_payload = alexa.handle_request(
+                        conn=conn,
+                        body=alexa_body,
+                        base_url=self._public_base_url(),
+                        cache=cache,
+                        subsonic=subsonic,
+                        rooms=rooms,
+                        resolve_playlist_fn=lambda c, pl, st, user=None: _resolve_playlist_tracks(
+                            c, pl, st, user=user, analyzed_tracks=cache.get_analyzed_tracks(c)
+                        ),
+                        quick_mix_fn=_query_quick_mix,
+                        track_to_dict_fn=_track_to_dict,
+                    )
+                    self._send_json(200, resp_payload)
+                finally:
+                    conn.close()
+                return
 
             if path.startswith("/rest/"):
                 qs = urllib.parse.parse_qs(parsed.query)

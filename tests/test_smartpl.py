@@ -1149,6 +1149,99 @@ def main() -> None:
             )).read().decode("utf-8"))
             assert qz_fin["phase"] == "finished" and len(qz_fin["leaderboard"]) >= 1
 
+            # 8e. Alexa AudioPlayer Skill (signature guard, intents, signed audio/cover, ENQUEUE, Pat account)
+            alexa_model = json.loads(open(os.path.join(ROOT_DIR, "alexa", "interaction_model_fr.json"), encoding="utf-8").read())
+            assert alexa_model["interactionModel"]["languageModel"]["invocationName"] == "zik p r"
+
+            # Without signature headers and without SMARTPL_ALEXA_SKIP_VERIFY=1, /api/alexa must reject (400)
+            try:
+                urllib.request.urlopen(urllib.request.Request(
+                    f"{burl}/api/alexa",
+                    data=json.dumps({"request": {"type": "LaunchRequest"}}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                ))
+                assert False, "Unsigned /api/alexa request must return 400"
+            except urllib.error.HTTPError as he:
+                assert he.code == 400
+
+            os.environ["SMARTPL_ALEXA_SKIP_VERIFY"] = "1"
+            try:
+                def call_alexa(req_obj: dict, audio_ctx: dict | None = None) -> dict:
+                    payload = {
+                        "version": "1.0",
+                        "context": {
+                            "System": {"device": {"deviceId": "echo-salon"}},
+                            "AudioPlayer": audio_ctx or {},
+                        },
+                        "request": req_obj,
+                    }
+                    r = urllib.request.urlopen(urllib.request.Request(
+                        f"{burl}/api/alexa",
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    ))
+                    return json.loads(r.read().decode("utf-8"))
+
+                al_launch = call_alexa({"type": "LaunchRequest"})
+                assert al_launch["response"]["shouldEndSession"] is False
+                assert "zikPR" in al_launch["response"]["outputSpeech"]["text"]
+
+                al_art = call_alexa({
+                    "type": "IntentRequest",
+                    "intent": {"name": "PlayArtistIntent", "slots": {"artist": {"name": "artist", "value": "Justice"}}},
+                })
+                dirs = al_art["response"]["directives"]
+                assert dirs and dirs[0]["type"] == "AudioPlayer.Play" and dirs[0]["playBehavior"] == "REPLACE_ALL"
+                st_info = dirs[0]["audioItem"]["stream"]
+                audio_url = st_info["url"]
+                cover_url = dirs[0]["audioItem"]["metadata"]["art"]["sources"][0]["url"]
+                play_tok = st_info["token"]
+
+                # HEAD + Range 206 GET on signed Alexa audio URL (unauthenticated Echo stream) + cover
+                with urllib.request.urlopen(urllib.request.Request(audio_url, method="HEAD")) as r_hd:
+                    assert r_hd.status == 200 and r_hd.headers.get("Content-Type") == "audio/mpeg"
+                with urllib.request.urlopen(urllib.request.Request(audio_url, headers={"Range": "bytes=0-255"})) as r_ax:
+                    assert r_ax.status == 206 and len(r_ax.read()) == 256
+                with urllib.request.urlopen(cover_url) as r_axc:
+                    assert r_axc.status == 200 and r_axc.headers.get("Content-Type", "").startswith("image/")
+
+                # PlaybackStarted triggers Pat play log + live-pat broadcast
+                call_alexa({"type": "AudioPlayer.PlaybackStarted", "token": play_tok, "offsetInMilliseconds": 0})
+                ax_rooms = json.loads(op_bob.open(f"{burl}/api/rooms").read().decode("utf-8"))["rooms"]
+                assert any(r["id"] == "live-pat" and r["is_playing"] is True for r in ax_rooms), ax_rooms
+
+                # WhatsPlayingIntent + Pause + Resume + PlaybackNearlyFinished (ENQUEUE via Auto-DJ)
+                al_wp = call_alexa({"type": "IntentRequest", "intent": {"name": "WhatsPlayingIntent"}})
+                assert "Justice" in al_wp["response"]["outputSpeech"]["text"]
+                al_enq = call_alexa({"type": "AudioPlayer.PlaybackNearlyFinished", "token": play_tok})
+                assert al_enq["response"]["directives"][0]["playBehavior"] == "ENQUEUE"
+                assert al_enq["response"]["directives"][0]["audioItem"]["stream"]["expectedPreviousToken"] == play_tok
+                al_pause = call_alexa(
+                    {"type": "IntentRequest", "intent": {"name": "AMAZON.PauseIntent"}},
+                    audio_ctx={"offsetInMilliseconds": 42000},
+                )
+                assert al_pause["response"]["directives"][0]["type"] == "AudioPlayer.Stop"
+                al_res = call_alexa({"type": "IntentRequest", "intent": {"name": "AMAZON.ResumeIntent"}})
+                assert al_res["response"]["directives"][0]["audioItem"]["stream"]["offsetInMilliseconds"] == 42000
+
+                # Album + Mood + Surprise Album intents
+                al_alb = call_alexa({
+                    "type": "IntentRequest",
+                    "intent": {"name": "PlayAlbumIntent", "slots": {"album": {"name": "album", "value": "Tostaky"}}},
+                })
+                assert "Tostaky" in al_alb["response"]["outputSpeech"]["text"]
+                al_mood = call_alexa({
+                    "type": "IntentRequest",
+                    "intent": {"name": "PlayMoodIntent", "slots": {"mood": {"name": "mood", "value": "calme"}}},
+                })
+                assert al_mood["response"]["directives"][0]["type"] == "AudioPlayer.Play"
+                al_surp = call_alexa({"type": "IntentRequest", "intent": {"name": "SurpriseAlbumIntent"}})
+                assert al_surp["response"]["directives"][0]["type"] == "AudioPlayer.Play"
+            finally:
+                os.environ.pop("SMARTPL_ALEXA_SKIP_VERIFY", None)
+
             # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)
             import xml.etree.ElementTree as ET
 
