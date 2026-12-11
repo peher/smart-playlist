@@ -6,9 +6,10 @@
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="zikPR">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icon-192.png">
-<title>smart-playlist — Bibliothèque &amp; Explorateur acoustique</title>
+<title>zikPR — Bibliothèque musicale</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2358a6ff'/%3E%3Cstop offset='100%25' stop-color='%23a371f7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%230d1117'/%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='url(%23g)' stroke-width='3.5' opacity='0.35'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='url(%23g)' stroke-width='2' opacity='0.22'/%3E%3Cpath d='M26 42V21l20-4v19' fill='none' stroke='url(%23g)' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='21.5' cy='43' r='5.5' fill='url(%23g)'/%3E%3Ccircle cx='41.5' cy='38' r='5.5' fill='url(%23g)'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -53,25 +54,27 @@ header {
   position: sticky; top: 0; z-index: 50;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 10px 20px;
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 8px 16px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
 }
 .brand {
-  font-weight: 700; font-size: 1.05rem; letter-spacing: 0.2px;
-  display: flex; align-items: center; gap: 8px;
-  cursor: pointer; user-select: none; padding: 3px 6px; border-radius: 8px;
-  transition: background 0.14s, color 0.14s;
+  font-weight: 800; font-size: 1.08rem; letter-spacing: 0.3px;
+  display: flex; align-items: center; gap: 6px;
+  cursor: pointer; user-select: none; padding: 5px 10px; border-radius: 8px;
+  border: 1px solid transparent;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
 .brand:hover { background: var(--surface2); color: var(--accent); }
+.brand.home-active { background: color-mix(in srgb, var(--accent) 16%, var(--surface2)); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
 .brand span.logo { color: var(--accent); font-size: 1.25rem; }
-nav { display: flex; gap: 6px; flex-wrap: wrap; }
+nav { display: flex; gap: 4px; flex-wrap: wrap; }
 nav button {
   background: transparent; color: var(--muted); border: 1px solid transparent;
-  padding: 7px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.9rem;
+  padding: 6px 11px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.86rem;
 }
 nav button:hover { background: var(--surface2); color: var(--text); }
 nav button.active { background: var(--accent); color: #fff; }
-.header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 0.84rem; color: var(--muted); }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--muted); }
 .pill {
   background: var(--surface2); border: 1px solid var(--border);
   padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; color: var(--text);
@@ -634,6 +637,9 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 .ac-drop.open { display: block; }
 .ac-item { padding: 7px 10px; font-size: 0.83rem; cursor: pointer; border-bottom: 1px solid var(--border); }
 .ac-item:hover { background: var(--surface2); color: var(--accent); }
+@media (max-width: 1180px) {
+  #statusPill { display: none; }
+}
 @media (max-width: 960px) {
   .artist-sidebar {
     position: fixed; top: 0; left: 0; bottom: 0; height: 100vh; width: min(290px, 85vw);
@@ -658,7 +664,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 <body>
 <div class="login-overlay" id="loginOverlay">
   <div class="login-card">
-    <h1><span style="color:var(--accent)">♪</span> smart-playlist</h1>
+    <h1><span style="color:var(--accent)">♪</span> zikPR</h1>
     <p class="sub">Connectez-vous pour accéder à votre bibliothèque musicale.</p>
     <form id="loginForm">
       <div class="login-field">
@@ -677,9 +683,8 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 
 <header>
   <button class="btn sm" id="sidebarToggleBtn" title="Afficher / masquer la liste des artistes">☰</button>
-  <div class="brand" id="brandHomeBtn" title="Retour à l'accueil"><span class="logo">♪</span> smart-playlist</div>
+  <div class="brand home-active" id="brandHomeBtn" title="Accueil — Bibliothèque"><span class="logo">♪</span> zikPR</div>
   <nav>
-    <button class="active" data-tab="library">Bibliothèque</button>
     <button data-tab="explorer">Explorateur</button>
     <button data-tab="overview">Tableau de bord</button>
     <button data-tab="playlists">Playlists</button>
@@ -1182,7 +1187,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   <div class="party-inner">
     <div class="party-top">
       <div style="display:flex;align-items:center;gap:10px">
-        <span style="font-weight:800;letter-spacing:0.3px">♪ smart-playlist</span>
+        <span style="font-weight:800;letter-spacing:0.3px">♪ zikPR</span>
         <span class="pill" id="partyRoomBadge" style="display:none"></span>
       </div>
       <div style="display:flex;gap:8px">
@@ -1223,14 +1228,28 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const encArg = s => encodeURIComponent(String(s ?? '')).replace(/'/g, '%27').replace(/"/g, '%22');
+function activateTab(tabName) {
+  $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+  const brand = $('#brandHomeBtn');
+  if (brand) brand.classList.toggle('home-active', tabName === 'library');
+  $$('.tab').forEach(t => t.classList.remove('active'));
+  const target = $(`#tab-${tabName}`);
+  if (target) target.classList.add('active');
+  if (tabName === 'overview') {
+    if (!STATE.overviewLoaded) loadOverview().catch(e => toast(e.message, true));
+    else drawScatter();
+  }
+  if (tabName === 'library' && !STATE.libLoaded) openLibraryView(STATE.libView || 'albums');
+  if (tabName === 'explorer' && !$('#exBody').children.length) loadTracks();
+  if (tabName === 'playlists') loadPlaylists();
+}
 function navToArtist(artEnc) {
   const artist = decodeURIComponent(artEnc || '');
   if (!artist) return;
   $$('.modal-bg.open').forEach(m => m.classList.remove('open'));
   $('#globalSearchDrop').classList.remove('open');
   if (window.innerWidth <= 960 && typeof setSidebarOpen === 'function') setSidebarOpen(false);
-  const libBtn = $$('nav button').find(b => b.dataset.tab === 'library');
-  if (libBtn && !libBtn.classList.contains('active')) libBtn.click();
+  activateTab('library');
   openArtistDetail(artist);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1241,8 +1260,7 @@ function navToAlbum(artEnc, albEnc) {
   $$('.modal-bg.open').forEach(m => m.classList.remove('open'));
   $('#globalSearchDrop').classList.remove('open');
   if (window.innerWidth <= 960 && typeof setSidebarOpen === 'function') setSidebarOpen(false);
-  const libBtn = $$('nav button').find(b => b.dataset.tab === 'library');
-  if (libBtn && !libBtn.classList.contains('active')) libBtn.click();
+  activateTab('library');
   openAlbumDetail(artist || 'Artiste inconnu', album);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1264,13 +1282,7 @@ function goHome() {
   $('#globalSearchDrop').classList.remove('open');
   if (window.innerWidth <= 960 && typeof setSidebarOpen === 'function') setSidebarOpen(false);
   if (location.hash) history.replaceState(null, '', '/');
-  const libBtn = $$('nav button').find(b => b.dataset.tab === 'library');
-  if (libBtn) {
-    $$('nav button').forEach(b => b.classList.remove('active'));
-    libBtn.classList.add('active');
-    $$('.tab').forEach(t => t.classList.remove('active'));
-    $('#tab-library').classList.add('active');
-  }
+  activateTab('library');
   if (typeof highlightSidebarArtist === 'function') highlightSidebarArtist('');
   openLibraryView('albums');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2246,19 +2258,7 @@ document.addEventListener('click', ev => {
   if ($('#audioOptsWrap') && !$('#audioOptsWrap').contains(ev.target)) $('#audioOptsPop').classList.remove('open');
 });
 
-$$('nav button').forEach(btn => btn.addEventListener('click', () => {
-  $$('nav button').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  $$('.tab').forEach(t => t.classList.remove('active'));
-  $(`#tab-${btn.dataset.tab}`).classList.add('active');
-  if (btn.dataset.tab === 'overview') {
-    if (!STATE.overviewLoaded) loadOverview().catch(e => toast(e.message, true));
-    else drawScatter();
-  }
-  if (btn.dataset.tab === 'library' && !STATE.libLoaded) openLibraryView(STATE.libView || 'albums');
-  if (btn.dataset.tab === 'explorer' && !$('#exBody').children.length) loadTracks();
-  if (btn.dataset.tab === 'playlists') loadPlaylists();
-}));
+$$('nav button').forEach(btn => btn.addEventListener('click', () => activateTab(btn.dataset.tab)));
 
 $('#themeBtn').addEventListener('click', () => {
   closeHeaderMenu();
@@ -4119,12 +4119,12 @@ async function runGlobalSearch(q) {
 
 function jumpToArtist(artEnc) {
   $('#globalSearchDrop').classList.remove('open');
-  $$('nav button').find(b => b.dataset.tab === 'library').click();
+  activateTab('library');
   openArtistDetail(decodeURIComponent(artEnc));
 }
 function jumpToAlbum(artEnc, albEnc) {
   $('#globalSearchDrop').classList.remove('open');
-  $$('nav button').find(b => b.dataset.tab === 'library').click();
+  activateTab('library');
   openAlbumDetail(decodeURIComponent(artEnc), decodeURIComponent(albEnc));
 }
 
@@ -4177,23 +4177,23 @@ function applyHashRoute() {
   if (parts[0] === 'album' && parts.length >= 3) {
     const artist = decodeURIComponent(parts[1]);
     const album = decodeURIComponent(parts.slice(2).join('/'));
-    $$('nav button').find(b => b.dataset.tab === 'library').click();
+    activateTab('library');
     openAlbumDetail(artist, album).catch(() => openLibraryView('albums'));
     return true;
   }
   if (parts[0] === 'artist' && parts.length >= 2) {
     const artist = decodeURIComponent(parts.slice(1).join('/'));
-    $$('nav button').find(b => b.dataset.tab === 'library').click();
+    activateTab('library');
     openArtistDetail(artist).catch(() => openLibraryView('artists'));
     return true;
   }
   if (parts[0] === 'playlist' && parts[1] && /^\d+$/.test(parts[1])) {
-    $$('nav button').find(b => b.dataset.tab === 'playlists').click();
+    activateTab('playlists');
     selectPlaylist(Number(parts[1])).catch(() => {});
     return true;
   }
   if (parts[0] === 'stats') {
-    $$('nav button').find(b => b.dataset.tab === 'library').click();
+    activateTab('library');
     openLibraryView('stats');
     return true;
   }

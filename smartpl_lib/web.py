@@ -133,8 +133,8 @@ FAVICON_SVG = (
 
 PWA_MANIFEST_BYTES = json.dumps(
     {
-        "name": "smart-playlist — Bibliothèque musicale",
-        "short_name": "smart-playlist",
+        "name": "zikPR — Bibliothèque musicale",
+        "short_name": "zikPR",
         "description": "Bibliothèque musicale, radio acoustique et playlists intelligentes",
         "start_url": "/",
         "scope": "/",

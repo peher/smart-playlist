@@ -319,7 +319,7 @@ def main() -> None:
         try:
             base_url = f"http://127.0.0.1:{port}"
             html_body = urllib.request.urlopen(f"{base_url}/").read().decode("utf-8")
-            assert "smart-playlist" in html_body and "scatterCanvas" in html_body
+            assert "zikPR" in html_body and "scatterCanvas" in html_body
 
             ov = json.loads(urllib.request.urlopen(f"{base_url}/api/overview").read().decode("utf-8"))
             assert ov["stats"]["total"] == 8 and ov["stats"]["analyzed_v2"] == 8 and len(ov["moods"]) == 7
@@ -1076,7 +1076,7 @@ def main() -> None:
             )).read().decode("utf-8"))["share"]
             sh_tok = sh_created["token"]
             guest_html = urllib.request.urlopen(f"{burl}/s/{sh_tok}").read().decode("utf-8")
-            assert "smart-playlist" in guest_html and sh_tok in guest_html
+            assert "zikPR" in guest_html and sh_tok in guest_html
             guest_meta = json.loads(urllib.request.urlopen(f"{burl}/api/public/share/{sh_tok}").read().decode("utf-8"))
             assert len(guest_meta["tracks"]) == 2 and guest_meta["views"] == 1
             assert all("path" not in t for t in guest_meta["tracks"]), "Guest API must not leak filesystem paths"

@@ -491,7 +491,7 @@ def render_guest_share_html(token: str) -> bytes:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Partage musical — smart-playlist</title>
+<title>Partage musical — zikPR</title>
 <link rel="icon" href="/favicon.ico">
 <style>
 :root {{ --bg:#0d1117; --s1:#161b22; --s2:#21262d; --b:#30363d; --t:#e6edf3; --m:#8b949e; --a:#58a6ff; --a2:#a371f7; }}
@@ -542,12 +542,12 @@ fetch('/api/public/share/' + encodeURIComponent(TOKEN))
   .then(d => {{
     TRACKS = d.tracks || [];
     const expTxt = d.expires_at ? ' • Expire le ' + new Date(d.expires_at*1000).toLocaleDateString('fr-FR') : '';
-    document.title = (d.title || 'Partage') + ' — smart-playlist';
+    document.title = (d.title || 'Partage') + ' — zikPR';
     document.getElementById('app').innerHTML = `
       <div class="head">
         <div class="cov" id="mainCov">${{TRACKS[0] ? `<img src="${{TRACKS[0].cover_url}}" alt="" onerror="this.remove()">` : '♪'}}</div>
         <div style="flex:1;min-width:200px">
-          <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.6px;color:var(--a);font-weight:700;margin-bottom:4px">♪ smart-playlist • Partage invité</div>
+          <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.6px;color:var(--a);font-weight:700;margin-bottom:4px">♪ zikPR • Partage invité</div>
           <h1>${{esc(d.title)}}</h1>
           <div class="sub">Partagé par <b>${{esc(d.creator_name)}}</b> • ${{TRACKS.length}} titre${{TRACKS.length>1?'s':''}}${{expTxt}}</div>
           <div style="margin-top:10px"><button class="btn pri" onclick="playIdx(0)">▶ Écouter</button></div>
