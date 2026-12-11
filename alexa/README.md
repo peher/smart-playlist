@@ -1,4 +1,4 @@
-# Configuration de la Skill Alexa **zikPR** (`zik`)
+# Configuration de la Skill Alexa **zikPR** (`ma platine`)
 
 La skill fonctionne **gratuitement** et sans publication publique en la laissant en mode **Développement / Test** sur le même compte Amazon que vos enceintes Echo.
 
@@ -24,7 +24,7 @@ La skill fonctionne **gratuitement** et sans publication publique en la laissant
    - Cliquez sur **Save Endpoints**.
 6. Dans l'onglet **Test** (en haut) :
    - Passez le sélecteur **Skill testing is enabled in** de `Off` à **Development**.
-   - C'est prêt ! Vos enceintes Echo liées à ce compte Amazon reconnaissent immédiatement **« Alexa, demande à zik … »**.
+   - C'est prêt ! Vos enceintes Echo liées à ce compte Amazon reconnaissent immédiatement **« Alexa, demande à ma platine … »**.
 
 ## 2. Verrouiller votre Skill ID sur `peher` (recommandé)
 
@@ -44,13 +44,13 @@ systemctl restart smartpl
 
 ## 3. Exemples de commandes vocales
 
-- *« Alexa, ouvre zik »*
-- *« Alexa, demande à zik de jouer Daft Punk »*
-- *« Alexa, demande à zik de lancer l'album Discovery »*
-- *« Alexa, demande à zik de lancer la playlist Soirée »*
-- *« Alexa, demande à zik une ambiance calme / énergique / nocturne / acoustique / focus »*
-- *« Alexa, demande à zik de jouer mes favoris »*
-- *« Alexa, demande à zik un album surprise »*
-- *« Alexa, demande à zik des titres similaires »*
-- *« Alexa, demande à zik qu'est-ce qui passe »*
+- *« Alexa, ouvre ma platine »*
+- *« Alexa, demande à ma platine de jouer Daft Punk »*
+- *« Alexa, demande à ma platine de lancer l'album Discovery »*
+- *« Alexa, demande à ma platine de lancer la playlist Soirée »*
+- *« Alexa, demande à ma platine une ambiance calme / énergique / nocturne / acoustique / focus »*
+- *« Alexa, demande à ma platine de jouer mes favoris »*
+- *« Alexa, demande à ma platine un album surprise »*
+- *« Alexa, demande à ma platine des titres similaires »*
+- *« Alexa, demande à ma platine qu'est-ce qui passe »*
 - Pendant la lecture : *« Alexa, suivant / précédent / pause / reprendre / lecture aléatoire »*
