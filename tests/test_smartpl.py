@@ -1029,6 +1029,10 @@ def main() -> None:
             rand_alb = json.loads(op_alice.open(f"{burl}/api/random-album?genre=Electronic").read().decode("utf-8"))
             assert rand_alb["artist"] in ("Daft Punk", "Justice") and len(rand_alb["tracks"]) == 1, rand_alb
 
+            # Sidebar Artist Index (/api/artists/index)
+            ar_idx = json.loads(op_alice.open(f"{burl}/api/artists/index").read().decode("utf-8"))
+            assert ar_idx["total"] >= 7 and any(g["letter"] == "D" for g in ar_idx["groups"]), ar_idx
+
             # Time Machine
             tm = json.loads(op_alice.open(f"{burl}/api/time-machine").read().decode("utf-8"))
             assert tm["years"] and tm["selected_year"] is not None and len(tm["albums"]) >= 1, tm

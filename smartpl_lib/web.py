@@ -2715,6 +2715,32 @@ def create_server(
                         return
                     self._send_json(200, det)
                     return
+                if path == "/api/artists/index":
+                    base = cache.get_artists_base(conn)
+                    groups_map: Dict[str, List[Dict[str, Any]]] = {}
+                    for rec in base:
+                        d = rec["data"]
+                        norm = rec["norm"]
+                        first = norm[0].upper() if norm else "#"
+                        letter = first if ("A" <= first <= "Z") else "#"
+                        groups_map.setdefault(letter, []).append(
+                            {
+                                "artist": d["artist"],
+                                "album_count": d["album_count"],
+                                "track_count": d["track_count"],
+                            }
+                        )
+                    letters_order = sorted(k for k in groups_map.keys() if k != "#")
+                    if "#" in groups_map:
+                        letters_order.append("#")
+                    self._send_json(
+                        200,
+                        {
+                            "total": len(base),
+                            "groups": [{"letter": l, "artists": groups_map[l]} for l in letters_order],
+                        },
+                    )
+                    return
                 if path == "/api/artists":
                     self._send_json(
                         200,

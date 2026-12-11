@@ -59,7 +59,10 @@ header {
 .brand {
   font-weight: 700; font-size: 1.05rem; letter-spacing: 0.2px;
   display: flex; align-items: center; gap: 8px;
+  cursor: pointer; user-select: none; padding: 3px 6px; border-radius: 8px;
+  transition: background 0.14s, color 0.14s;
 }
+.brand:hover { background: var(--surface2); color: var(--accent); }
 .brand span.logo { color: var(--accent); font-size: 1.25rem; }
 nav { display: flex; gap: 6px; flex-wrap: wrap; }
 nav button {
@@ -85,7 +88,52 @@ nav button.active { background: var(--accent); color: #fff; }
 .btn.danger:hover { border-color: var(--red); }
 .btn.sm { padding: 4px 8px; font-size: 0.78rem; }
 
-main { max-width: 1460px; margin: 0 auto; padding: 20px 20px 104px 20px; }
+.app-shell { display: flex; align-items: flex-start; min-height: calc(100vh - 58px); }
+.artist-sidebar {
+  width: 248px; flex-shrink: 0; position: sticky; top: 56px;
+  height: calc(100vh - 56px); background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; z-index: 40;
+}
+.artist-sidebar.collapsed { display: none; }
+.sb-head {
+  padding: 10px 10px 8px 10px; border-bottom: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.sb-head-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+.sb-filter { width: 100%; font-size: 0.82rem !important; padding: 5px 8px !important; }
+.sb-letters {
+  display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 8px;
+  border-bottom: 1px solid var(--border); background: var(--surface2);
+}
+.sb-lbtn {
+  border: none; background: transparent; color: var(--muted); cursor: pointer;
+  font-size: 0.7rem; font-weight: 700; padding: 2px 4px; border-radius: 4px; min-width: 19px; text-align: center;
+}
+.sb-lbtn:hover { background: var(--surface); color: var(--accent); }
+.sb-list { flex: 1; overflow-y: auto; padding: 4px 0 92px 0; }
+.sb-letter {
+  position: sticky; top: 0; z-index: 2; padding: 3px 12px;
+  font-size: 0.72rem; font-weight: 800; color: var(--accent);
+  background: color-mix(in srgb, var(--surface2) 92%, transparent);
+  border-bottom: 1px solid var(--border); border-top: 1px solid var(--border);
+}
+.sb-artist {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; text-align: left; background: transparent; border: none; color: var(--text);
+  padding: 5px 12px; font-size: 0.82rem; cursor: pointer;
+}
+.sb-artist:hover { background: var(--surface2); color: var(--accent); }
+.sb-artist.active { background: color-mix(in srgb, var(--accent) 18%, var(--surface2)); color: var(--accent); font-weight: 700; }
+.sb-artist-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-artist-cnt { font-size: 0.72rem; color: var(--muted); flex-shrink: 0; }
+.sb-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 155; }
+.sb-backdrop.open { display: block; }
+.meta-link {
+  color: inherit; text-decoration: none; cursor: pointer;
+}
+.meta-link:hover { color: var(--accent); text-decoration: underline; }
+main { flex: 1; min-width: 0; max-width: 1460px; margin: 0 auto; padding: 20px 20px 104px 20px; }
 .player-bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 120;
   background: var(--surface); border-top: 1px solid var(--border);
@@ -320,13 +368,13 @@ tr:hover td { background: var(--surface2); }
 .np-who .np-cli { color: var(--muted); font-weight: 500; }
 .np-track { font-size: 0.84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-sub { font-size: 0.76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gsearch-wrap { position: relative; min-width: 190px; max-width: 280px; flex: 1 1 200px; }
-.gsearch-input {
+.gsearch-wrap { position: relative; min-width: 200px; max-width: 290px; flex: 1 1 200px; }
+input[type="text"].gsearch-input {
   width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text);
-  padding: 6px 10px 6px 28px; border-radius: 999px; font-size: 0.84rem;
+  padding: 6px 12px 6px 36px; border-radius: 999px; font-size: 0.84rem;
 }
-.gsearch-input:focus { outline: none; border-color: var(--accent); }
-.gsearch-ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.82rem; pointer-events: none; }
+input[type="text"].gsearch-input:focus { outline: none; border-color: var(--accent); }
+.gsearch-ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.84rem; pointer-events: none; line-height: 1; }
 .gsearch-drop {
   position: absolute; top: calc(100% + 6px); right: 0; width: min(460px, 92vw);
   max-height: 70vh; overflow: auto; z-index: 220;
@@ -586,6 +634,12 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 .ac-drop.open { display: block; }
 .ac-item { padding: 7px 10px; font-size: 0.83rem; cursor: pointer; border-bottom: 1px solid var(--border); }
 .ac-item:hover { background: var(--surface2); color: var(--accent); }
+@media (max-width: 960px) {
+  .artist-sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; height: 100vh; width: min(290px, 85vw);
+    z-index: 160; box-shadow: 8px 0 28px rgba(0,0,0,0.45);
+  }
+}
 @media (max-width: 720px) {
   .party-main { grid-template-columns: 1fr; text-align: center; }
   .party-cover { width: min(220px, 55vw); }
@@ -622,7 +676,8 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 </div>
 
 <header>
-  <div class="brand"><span class="logo">♪</span> smart-playlist</div>
+  <button class="btn sm" id="sidebarToggleBtn" title="Afficher / masquer la liste des artistes">☰</button>
+  <div class="brand" id="brandHomeBtn" title="Retour à l'accueil"><span class="logo">♪</span> smart-playlist</div>
   <nav>
     <button class="active" data-tab="library">Bibliothèque</button>
     <button data-tab="explorer">Explorateur</button>
@@ -661,6 +716,19 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   </div>
 </header>
 
+<div class="sb-backdrop" id="sbBackdrop"></div>
+<div class="app-shell">
+<aside class="artist-sidebar" id="artistSidebar">
+  <div class="sb-head">
+    <div class="sb-head-top">
+      <span>Artistes <span id="sbArtistTotal"></span></span>
+      <button class="btn sm" id="sbCloseBtn" title="Masquer la barre latérale" style="padding:1px 6px;font-size:0.74rem">◀</button>
+    </div>
+    <input type="text" class="sb-filter" id="sbArtistFilter" placeholder="Filtrer les artistes…" autocomplete="off">
+  </div>
+  <div class="sb-letters" id="sbLetters"></div>
+  <div class="sb-list" id="sbArtistList"><div style="color:var(--muted);padding:14px;font-size:0.82rem">Chargement…</div></div>
+</aside>
 <main>
   <div class="np-banner" id="npBanner">
     <div class="np-banner-head">
@@ -979,6 +1047,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     <div class="card" id="genResultCard" style="display:none"></div>
   </section>
 </main>
+</div>
 
 <div class="tooltip" id="tooltip"></div>
 <div class="modal-bg" id="simModalBg">
@@ -1154,6 +1223,58 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const encArg = s => encodeURIComponent(String(s ?? '')).replace(/'/g, '%27').replace(/"/g, '%22');
+function navToArtist(artEnc) {
+  const artist = decodeURIComponent(artEnc || '');
+  if (!artist) return;
+  $$('.modal-bg.open').forEach(m => m.classList.remove('open'));
+  $('#globalSearchDrop').classList.remove('open');
+  if (window.innerWidth <= 960 && typeof setSidebarOpen === 'function') setSidebarOpen(false);
+  const libBtn = $$('nav button').find(b => b.dataset.tab === 'library');
+  if (libBtn && !libBtn.classList.contains('active')) libBtn.click();
+  openArtistDetail(artist);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function navToAlbum(artEnc, albEnc) {
+  const artist = decodeURIComponent(artEnc || '');
+  const album = decodeURIComponent(albEnc || '');
+  if (!album) return;
+  $$('.modal-bg.open').forEach(m => m.classList.remove('open'));
+  $('#globalSearchDrop').classList.remove('open');
+  if (window.innerWidth <= 960 && typeof setSidebarOpen === 'function') setSidebarOpen(false);
+  const libBtn = $$('nav button').find(b => b.dataset.tab === 'library');
+  if (libBtn && !libBtn.classList.contains('active')) libBtn.click();
+  openAlbumDetail(artist || 'Artiste inconnu', album);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function artistLink(artist) {
+  const a = String(artist || '').trim();
+  if (!a) return '-';
+  const ae = encArg(a);
+  return `<a class="meta-link" href="#artist/${ae}" onclick="event.stopPropagation();event.preventDefault();navToArtist('${ae}')" title="Voir la fiche de ${esc(a)}">${esc(a)}</a>`;
+}
+function albumLink(artist, album) {
+  const alb = String(album || '').trim();
+  if (!alb) return '-';
+  const art = String(artist || 'Artiste inconnu').trim() || 'Artiste inconnu';
+  const ae = encArg(art), ale = encArg(alb);
+  return `<a class="meta-link" href="#album/${ae}/${ale}" onclick="event.stopPropagation();event.preventDefault();navToAlbum('${ae}','${ale}')" title="Ouvrir l'album ${esc(alb)}">${esc(alb)}</a>`;
+}
+function goHome() {
+  $$('.modal-bg.open').forEach(m => m.classList.remove('open'));
+  $('#globalSearchDrop').classList.remove('open');
+  if (window.innerWidth <= 960 && typeof setSidebarOpen === 'function') setSidebarOpen(false);
+  if (location.hash) history.replaceState(null, '', '/');
+  const libBtn = $$('nav button').find(b => b.dataset.tab === 'library');
+  if (libBtn) {
+    $$('nav button').forEach(b => b.classList.remove('active'));
+    libBtn.classList.add('active');
+    $$('.tab').forEach(t => t.classList.remove('active'));
+    $('#tab-library').classList.add('active');
+  }
+  if (typeof highlightSidebarArtist === 'function') highlightSidebarArtist('');
+  openLibraryView('albums');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
 const trackDlUrl = t => `/api/download/track?path=${encodeURIComponent(t.path)}`;
 const albumDlUrl = (artist, album) => `/api/download/album?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`;
 const trackDlBtn = t => `<a class="btn sm play-btn" href="${trackDlUrl(t)}" download title="Télécharger ce MP3" onclick="event.stopPropagation()">↓</a>`;
@@ -1237,10 +1358,12 @@ function _cancelCrossfade() {
 function _updatePlayerSub() {
   const cur = STATE.queue[STATE.queueIdx];
   if (!cur) return;
-  const keyTxt = cur.key_name ? ` • ${cur.key_name} (${cur.camelot})` : '';
+  const keyTxt = cur.key_name ? ` • ${esc(cur.key_name)} (${esc(cur.camelot)})` : '';
   const bpmTxt = cur.analyzed && cur.bpm ? ` • ${cur.bpm} BPM` : '';
   const qPos = STATE.queue.length > 1 ? ` [${STATE.queueIdx + 1}/${STATE.queue.length}]` : '';
-  $('#playerSub').textContent = `${cur.artist || '?'}${cur.album ? ' — ' + cur.album : ''}${bpmTxt}${keyTxt}${qPos}`;
+  const artHtml = cur.artist ? artistLink(cur.artist) : '?';
+  const albHtml = cur.album ? ` — ${albumLink(cur.artist, cur.album)}` : '';
+  $('#playerSub').innerHTML = `${artHtml}${albHtml}${bpmTxt}${keyTxt}${qPos}`;
 }
 function updateQueueBadge() {
   $('#plQueueBtn').textContent = `File (${STATE.queue.length})`;
@@ -1368,8 +1491,9 @@ function renderQueueModal() {
     <td><span class="q-drag" title="Glisser pour réordonner">⠿</span></td>
     <td><button class="btn sm play-btn" onclick="jumpInQueue(${i})" title="Écouter">▶</button></td>
     <td class="num">${i + 1}</td>
-    <td><b>${esc(t.artist)}</b></td>
+    <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
+    <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
     <td style="white-space:nowrap">
@@ -1393,7 +1517,7 @@ function renderQueueModal() {
     </div>
     ${STATE.queue.length ? `<div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px">Glissez-déposez les lignes (⠿) ou utilisez ↑/↓ pour réordonner la file.</div>
     <div class="scroll-x"><table>
-      <thead><tr><th></th><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th class="num">BPM</th><th class="num">Durée</th><th></th></tr></thead>
+      <thead><tr><th></th><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th><th></th></tr></thead>
       <tbody id="qTbody">${rows}</tbody>
     </table></div>` : '<div style="color:var(--muted);padding:20px;text-align:center">La file de lecture est vide.</div>'}
   `;
@@ -2424,8 +2548,9 @@ async function openSimilarModal(path) {
         ${trackDlBtn(t)}
       </span></td>
       <td class="num">${i+1}</td>
-      <td><b>${esc(t.artist)}</b></td>
+      <td><b>${artistLink(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
+      <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td>${esc(t.genre || '-')}</td>
       <td class="num">${t.bpm || '-'}</td>
       <td>${t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
@@ -2433,7 +2558,7 @@ async function openSimilarModal(path) {
     </tr>`).join('');
     $('#simModal').innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
-        <h2 style="margin:0">Titres similaires à « ${esc(s.artist)} — ${esc(s.title)} »</h2>
+        <h2 style="margin:0">Titres similaires à « ${artistLink(s.artist)} — ${esc(s.title)} »</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn sm primary" onclick="playQueue(STATE.simTracks, 0)">▶ Écouter</button>
           <button class="btn sm" onclick="startInfiniteRadioFrom(STATE.simTracks[0]);$('#simModalBg').classList.remove('open')" title="Lancer la Radio infinie (Auto-DJ) à partir de ce titre">∞ Radio infinie</button>
@@ -2441,10 +2566,10 @@ async function openSimilarModal(path) {
         </div>
       </div>
       <div style="font-size:0.83rem;color:var(--muted);margin-bottom:12px">
-        ${esc(s.album)} (${s.year||'-'}) • ${esc(s.genre||'-')} • ${s.bpm} BPM • Énergie ${s.energy} • ${s.key_name||'-'} ${s.camelot?`(${s.camelot})`:''}
+        ${albumLink(s.artist, s.album)} (${s.year||'-'}) • ${esc(s.genre||'-')} • ${s.bpm} BPM • Énergie ${s.energy} • ${s.key_name||'-'} ${s.camelot?`(${s.camelot})`:''}
       </div>
       ${data.note ? `<div style="color:var(--amber)">${esc(data.note)}</div>` : `
-      <div class="scroll-x"><table><thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Proximité</th></tr></thead><tbody>${rows}</tbody></table></div>`}
+      <div class="scroll-x"><table><thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Proximité</th></tr></thead><tbody>${rows}</tbody></table></div>`}
     `;
     highlightPlayingRows();
   } catch (e) {
@@ -2590,9 +2715,9 @@ async function loadTracks() {
         <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.exTracks[${i}]], STATE.exTracks[${i}].artist + ' — ' + STATE.exTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
         ${trackDlBtn(t)}
       </span></td>
-      <td><b>${esc(t.artist)}</b></td>
+      <td><b>${artistLink(t.artist)}</b></td>
       <td>${star}${esc(t.title)}</td>
-      <td style="color:var(--muted)">${esc(t.album)}</td>
+      <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td>${esc(t.genre || '-')}</td>
       <td class="num">${t.year || '-'}</td>
       <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
@@ -2696,8 +2821,9 @@ async function selectPlaylist(id) {
       ${trackDlBtn(t)}
     </span></td>
     <td class="num">${i+1}</td>
-    <td><b>${esc(t.artist)}</b></td>
+    <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
+    <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td>${esc(t.genre || '-')}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
@@ -2746,7 +2872,7 @@ async function selectPlaylist(id) {
       ${d.top_genres.map(g => `<span class="pill">${esc(g.genre)} : ${g.count}</span>`).join('')}
     </div>
     <div class="scroll-x"><table>
-      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th>${showRemove ? '<th></th>' : ''}</tr></thead>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th>${showRemove ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   `;
@@ -2901,8 +3027,9 @@ function renderGeneratedResult(res) {
       ${trackDlBtn(t)}
     </span></td>
     <td class="num">${i+1}</td>
-    <td><b>${esc(t.artist)}</b></td>
+    <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
+    <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td>${esc(t.genre || '-')}</td>
     <td class="num">${t.bpm || '-'}</td>
     <td>${t.key_name ? `<span class="badge ${t.key_mode==='major'?'maj':'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
@@ -2924,7 +3051,7 @@ function renderGeneratedResult(res) {
     </div>
     <div style="margin-bottom:12px">${renderFlowChart(res.tracks)}</div>
     <div class="scroll-x"><table>
-      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   `;
@@ -3297,9 +3424,9 @@ async function loadPlayLogsModal(page = 1) {
       <td style="white-space:nowrap;font-size:0.8rem;color:var(--muted)">${esc(dt)}</td>
       <td><b>${esc(e.display_name || e.username)}</b></td>
       <td><span class="badge ${src === 'Web' ? 'maj' : 'min'}">${esc(src)}</span></td>
-      <td><b>${esc(t.artist)}</b></td>
+      <td><b>${artistLink(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
-      <td style="color:var(--muted)">${esc(t.album)}</td>
+      <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">Aucune écoute enregistrée pour ce filtre.</td></tr>';
 
@@ -3354,7 +3481,7 @@ $('#playsModalBg').addEventListener('click', ev => { if (ev.target === $('#plays
 
 async function loadAppData() {
   try {
-    const jobs = [loadMeta(), loadPlaylists()];
+    const jobs = [loadMeta(), loadPlaylists(), loadArtistSidebar()];
     if (STATE.user) {
       jobs.push(
         api('/api/starred').then(st => {
@@ -3627,6 +3754,7 @@ async function openAlbumDetail(artist, album) {
 
 async function openArtistDetail(artist) {
   const det = await api(`/api/artist?artist=${encodeURIComponent(artist)}`);
+  if (typeof highlightSidebarArtist === 'function') highlightSidebarArtist(det.artist);
   const artHash = `#artist/${encodeURIComponent(det.artist)}`;
   if (location.hash !== artHash) history.replaceState(null, '', artHash);
   $('#quickMixBar').style.display = 'none';
@@ -3703,9 +3831,9 @@ async function loadLibraryStarred() {
         <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])">+</button>
         ${trackDlBtn(t)}
       </span></td>
-      <td><b>${esc(t.artist)}</b></td>
+      <td><b>${artistLink(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
-      <td style="color:var(--muted)">${esc(t.album)}</td>
+      <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
       <td class="num">${fmtDur(t.duration)}</td>
       <td><button class="heart-btn on" onclick="toggleStar('track', STATE.libDetailTracks[${i}].path, this)">♥</button></td>
@@ -3735,9 +3863,9 @@ async function loadLibraryRecent() {
       <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])">+</button>
       ${trackDlBtn(t)}
     </span></td>
-    <td><b>${esc(t.artist)}</b></td>
+    <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
-    <td style="color:var(--muted)">${esc(t.album)}</td>
+    <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
     <td style="font-size:0.8rem;color:var(--muted)">${t.played_at ? new Date(t.played_at * 1000).toLocaleString('fr-FR') : ''}</td>
@@ -3814,7 +3942,7 @@ async function loadNowPlaying() {
         <div class="np-info">
           <div class="np-who"><span>${esc(who)}</span> <span class="np-cli">• ${esc(e.client || 'Web')} • ${fmtAgo(e.seconds_ago)}</span></div>
           <div class="np-track" title="${esc(t.title)}">${esc(t.title)}</div>
-          <div class="np-sub" title="${esc(t.artist)} — ${esc(t.album)}">${esc(t.artist)}${t.album ? ' — ' + esc(t.album) : ''}</div>
+          <div class="np-sub" title="${esc(t.artist)} — ${esc(t.album)}">${artistLink(t.artist)}${t.album ? ' — ' + albumLink(t.artist, t.album) : ''}</div>
         </div>
         <span class="row-actions">
           <button class="btn sm play-btn" onclick="joinNowPlaying(${i})" title="Rejoindre l'écoute de ${esc(who)}">🎧</button>
@@ -4132,9 +4260,9 @@ async function loadLibraryStats(period = 'all') {
         ${trackDlBtn(t)}
       </span></td>
       <td class="num">${i + 1}</td>
-      <td><b>${esc(t.artist)}</b></td>
+      <td><b>${artistLink(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
-      <td style="color:var(--muted)">${esc(t.album)}</td>
+      <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td class="num"><b>${t.plays}</b></td>
       <td class="num">${fmtDur(t.duration)}</td>
     </tr>`).join('');
@@ -5091,7 +5219,7 @@ function _renderRoomQueueList() {
       ${perms.can_control ? `<button class="btn sm play-btn" onclick="_pushRoomState('jump', { index: ${i}, position: 0, is_playing: true })" title="Lancer ce titre">▶</button>` : `<span style="color:var(--muted);width:20px;text-align:center">${i === r.current_index ? '▶' : (i + 1)}</span>`}
       <div style="min-width:0;flex:1">
         <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.title)}</div>
-        <div style="font-size:0.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.artist)}${t.added_by ? ` • par ${esc(t.added_by)}` : ''}</div>
+        <div style="font-size:0.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${artistLink(t.artist)}${t.album ? ' — ' + albumLink(t.artist, t.album) : ''}${t.added_by ? ` • par ${esc(t.added_by)}` : ''}</div>
       </div>
       <span style="font-size:0.74rem;color:var(--muted)">${fmtDur(t.duration)}</span>
       ${perms.can_control ? `
@@ -5861,8 +5989,9 @@ async function loadLibraryBlend(otherUserId = null) {
         ${trackDlBtn(t)}
       </span></td>
       <td class="num">${i + 1}</td>
-      <td><b>${esc(t.artist)}</b></td>
+      <td><b>${artistLink(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
+      <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td class="num">${t.bpm || '-'}</td>
       <td class="num">${fmtDur(t.duration)}</td>
     </tr>`).join('');
@@ -5904,7 +6033,7 @@ async function loadLibraryBlend(otherUserId = null) {
       </div>
       <h3 style="margin:6px 0 10px 0">Mix Duo (${d.blend_tracks.length} titres enchaînés)</h3>
       <div class="scroll-x"><table>
-        <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th class="num">BPM</th><th class="num">Durée</th></tr></thead>
+        <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
     `;
@@ -6494,6 +6623,111 @@ function closeQuizModal() {
 
 $('#quizMenuBtn').addEventListener('click', () => { closeHeaderMenu(); openQuizModal(''); });
 $('#quizModalBg').addEventListener('click', ev => { if (ev.target === $('#quizModalBg')) closeQuizModal(); });
+
+// --- Subsonic-style Left Artist Sidebar & Home Brand Navigation ---
+STATE.sidebarGroups = [];
+STATE.sidebarActiveArtist = '';
+
+function setSidebarOpen(open) {
+  const sb = $('#artistSidebar');
+  const bd = $('#sbBackdrop');
+  if (!sb) return;
+  sb.classList.toggle('collapsed', !open);
+  const isMobile = window.innerWidth <= 960;
+  if (bd) bd.classList.toggle('open', Boolean(open && isMobile));
+  if (!isMobile) localStorage.setItem('smartpl_sidebar_open', open ? '1' : '0');
+}
+
+function initSidebarState() {
+  const isMobile = window.innerWidth <= 960;
+  if (isMobile) {
+    setSidebarOpen(false);
+  } else {
+    const saved = localStorage.getItem('smartpl_sidebar_open');
+    setSidebarOpen(saved === null ? true : saved === '1');
+  }
+}
+initSidebarState();
+
+$('#sidebarToggleBtn').addEventListener('click', () => {
+  const isOpen = !$('#artistSidebar').classList.contains('collapsed');
+  setSidebarOpen(!isOpen);
+});
+$('#sbCloseBtn').addEventListener('click', () => setSidebarOpen(false));
+$('#sbBackdrop').addEventListener('click', () => setSidebarOpen(false));
+$('#brandHomeBtn').addEventListener('click', () => goHome());
+
+function _normFold(s) {
+  return String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function renderArtistSidebar() {
+  const listEl = $('#sbArtistList');
+  const lettersEl = $('#sbLetters');
+  if (!listEl || !lettersEl) return;
+  const q = _normFold(($('#sbArtistFilter') && $('#sbArtistFilter').value) || '').trim();
+  const groups = STATE.sidebarGroups || [];
+
+  const filtered = [];
+  for (const g of groups) {
+    const arts = q ? g.artists.filter(a => _normFold(a.artist).includes(q)) : g.artists;
+    if (arts.length) filtered.push({ letter: g.letter, artists: arts });
+  }
+
+  lettersEl.innerHTML = groups.map(g =>
+    `<button class="sb-lbtn" onclick="scrollSidebarLetter('${g.letter}')" title="Aller à ${g.letter}">${g.letter}</button>`
+  ).join('');
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<div style="color:var(--muted);padding:14px;font-size:0.82rem">Aucun artiste trouvé.</div>';
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(g => {
+    const rows = g.artists.map(a => {
+      const ae = encArg(a.artist);
+      const isAct = STATE.sidebarActiveArtist && STATE.sidebarActiveArtist === a.artist;
+      return `<button class="sb-artist ${isAct ? 'active' : ''}" data-sba="${esc(a.artist)}" onclick="navToArtist('${ae}')" title="${esc(a.artist)} (${a.album_count} album${a.album_count > 1 ? 's' : ''}, ${a.track_count} titres)">
+        <span class="sb-artist-name">${esc(a.artist)}</span>
+        <span class="sb-artist-cnt">${a.album_count}</span>
+      </button>`;
+    }).join('');
+    return `<div id="sbGrp-${g.letter}"><div class="sb-letter">${g.letter}</div>${rows}</div>`;
+  }).join('');
+}
+
+function scrollSidebarLetter(letter) {
+  const inp = $('#sbArtistFilter');
+  if (inp && inp.value) {
+    inp.value = '';
+    renderArtistSidebar();
+  }
+  const el = document.getElementById(`sbGrp-${letter}`);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function highlightSidebarArtist(artistName) {
+  STATE.sidebarActiveArtist = artistName || '';
+  $$('#sbArtistList .sb-artist').forEach(btn => {
+    btn.classList.toggle('active', Boolean(artistName && btn.dataset.sba === artistName));
+  });
+}
+
+async function loadArtistSidebar() {
+  try {
+    const data = await api('/api/artists/index');
+    STATE.sidebarGroups = data.groups || [];
+    const tot = $('#sbArtistTotal');
+    if (tot) tot.textContent = `(${(data.total || 0).toLocaleString('fr-FR')})`;
+    renderArtistSidebar();
+  } catch {}
+}
+
+let _sbFilterTm = null;
+$('#sbArtistFilter').addEventListener('input', () => {
+  clearTimeout(_sbFilterTm);
+  _sbFilterTm = setTimeout(renderArtistSidebar, 100);
+});
 
 initAll().then(() => startNowPlayingPolling());
 </script>
