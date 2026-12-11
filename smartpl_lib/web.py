@@ -152,16 +152,32 @@ PWA_MANIFEST_BYTES = json.dumps(
 ).encode("utf-8")
 
 PWA_SW_JS = (
-    b"const CACHE_NAME = 'smartpl-static-v2';\n"
+    b"const CACHE_NAME = 'smartpl-static-v3';\n"
     b"const OFFLINE_CACHE = 'smartpl-offline-v1';\n"
     b"const STATIC_ASSETS = ['/manifest.json', '/favicon.ico', '/icon-192.png', '/icon-512.png'];\n"
+    b"const OFFLINE_URLS = new Set();\n"
+    b"async function refreshOfflineIndex() {\n"
+    b"  try {\n"
+    b"    const c = await caches.open(OFFLINE_CACHE);\n"
+    b"    const keys = await c.keys();\n"
+    b"    OFFLINE_URLS.clear();\n"
+    b"    for (const r of keys) OFFLINE_URLS.add(r.url);\n"
+    b"  } catch {}\n"
+    b"}\n"
+    b"refreshOfflineIndex();\n"
     b"self.addEventListener('install', ev => {\n"
-    b"  ev.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(STATIC_ASSETS)).catch(() => {}));\n"
+    b"  ev.waitUntil(Promise.all([caches.open(CACHE_NAME).then(c => c.addAll(STATIC_ASSETS)).catch(() => {}), refreshOfflineIndex()]));\n"
     b"  self.skipWaiting();\n"
     b"});\n"
     b"self.addEventListener('activate', ev => {\n"
-    b"  ev.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE_NAME && k !== OFFLINE_CACHE).map(k => caches.delete(k)))));\n"
+    b"  ev.waitUntil(Promise.all([\n"
+    b"    caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE_NAME && k !== OFFLINE_CACHE).map(k => caches.delete(k)))),\n"
+    b"    refreshOfflineIndex()\n"
+    b"  ]));\n"
     b"  self.clients.claim();\n"
+    b"});\n"
+    b"self.addEventListener('message', ev => {\n"
+    b"  if (ev.data && ev.data.type === 'OFFLINE_SYNC') refreshOfflineIndex();\n"
     b"});\n"
     b"async function serveCachedAudio(req) {\n"
     b"  const cache = await caches.open(OFFLINE_CACHE);\n"
@@ -190,11 +206,12 @@ PWA_SW_JS = (
     b"self.addEventListener('fetch', ev => {\n"
     b"  const url = new URL(ev.request.url);\n"
     b"  if (ev.request.method !== 'GET' || url.pathname.startsWith('/rest/')) return;\n"
-    b"  if (url.pathname === '/api/audio') {\n"
+    b"  // Only intercept /api/audio or /api/cover when explicitly cached offline so normal streaming stays 100% native\n"
+    b"  if (url.pathname === '/api/audio' && OFFLINE_URLS.has(ev.request.url)) {\n"
     b"    ev.respondWith(serveCachedAudio(ev.request));\n"
     b"    return;\n"
     b"  }\n"
-    b"  if (url.pathname === '/api/cover') {\n"
+    b"  if (url.pathname === '/api/cover' && OFFLINE_URLS.has(ev.request.url)) {\n"
     b"    ev.respondWith(caches.open(OFFLINE_CACHE).then(c => c.match(ev.request.url)).then(r => r || fetch(ev.request)));\n"
     b"    return;\n"
     b"  }\n"
@@ -2899,8 +2916,15 @@ def create_server(
                     except ValueError:
                         wait_s = 0.0
                     hb = (qs.get("heartbeat", ["0"])[0] or "0") == "1"
+                    hp_raw = (qs.get("host_pos", [""])[0] or "").strip()
+                    try:
+                        host_pos = float(hp_raw) if hp_raw else None
+                    except ValueError:
+                        host_pos = None
                     conn.close()
-                    snap = rooms.get_room(rid, user=user, since_version=since_v, wait_sec=wait_s, heartbeat=hb)
+                    snap = rooms.get_room(
+                        rid, user=user, since_version=since_v, wait_sec=wait_s, heartbeat=hb, host_pos=host_pos
+                    )
                     if not snap:
                         self._send_json(404, {"error": "Ce salon a été fermé ou n'existe plus.", "room_closed": True})
                         return

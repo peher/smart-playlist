@@ -107,13 +107,14 @@ class ListeningRoomManager:
         if not room.is_playing or room.current_index < 0 or room.current_index >= len(room.queue):
             return False
         changed = False
+        grace = 10.0 if room.is_personal else 1.5
         while room.is_playing and 0 <= room.current_index < len(room.queue):
             cur = room.queue[room.current_index]
             dur = float(cur.get("duration") or 0.0)
             if dur <= 0.5:
                 break
             elapsed = room.position_at_ref + max(0.0, now - room.ref_ts)
-            if elapsed < dur + 0.35:
+            if elapsed < dur + grace:
                 break
             if room.current_index + 1 < len(room.queue):
                 room.current_index += 1
@@ -443,6 +444,7 @@ class ListeningRoomManager:
         since_version: Optional[int] = None,
         wait_sec: float = 0.0,
         heartbeat: bool = False,
+        host_pos: Optional[float] = None,
     ) -> Optional[Dict[str, Any]]:
         with self._lock:
             room = self._rooms.get(room_id)
@@ -451,6 +453,19 @@ class ListeningRoomManager:
             now = time.time()
             if heartbeat:
                 self._touch_member(room, user, now, announce=False)
+            if (
+                host_pos is not None
+                and room.is_personal
+                and room.is_playing
+                and self._permissions(room, user)["is_host"]
+                and 0 <= room.current_index < len(room.queue)
+            ):
+                clean_hp = max(0.0, float(host_pos))
+                est = self._current_position(room, now)
+                room.position_at_ref = clean_hp
+                room.ref_ts = now
+                if abs(clean_hp - est) > 2.5:
+                    self._bump(room, now)
             self._prune_members(room, now)
             self._advance_if_needed(room, now)
 

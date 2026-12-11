@@ -1253,13 +1253,14 @@ function playQueue(tracks, index = 0, seekSec = 0) {
       STATE.queue = [...tracks];
       STATE.queueIdx = Math.max(0, Math.min(index, STATE.queue.length - 1));
       updateQueueBadge();
+      _roomAudioPath = tracks[STATE.queueIdx].path;
       startCurrentTrack({ seekSec });
       _pushRoomState('sync_full', {
         track_paths: tracks.map(t => t.path),
         index: STATE.queueIdx,
         position: seekSec || 0,
         is_playing: true,
-      });
+      }, { skipAudioSync: true });
       return;
     }
     leaveListeningRoom({ silent: true });
@@ -1714,7 +1715,7 @@ function _bindDeckEvents(deck) {
     if (STATE.activeRoom && !_roomSyncingAudio) {
       if (STATE.activeRoom.permissions && STATE.activeRoom.permissions.can_control) {
         if (!STATE.activeRoom.is_playing) {
-          _pushRoomState('play', { position: deck.currentTime || 0 });
+          _pushRoomState('play', { position: deck.currentTime || 0 }, { skipAudioSync: true });
         }
       } else {
         STATE.roomAutoplayBlocked = false;
@@ -1729,7 +1730,7 @@ function _bindDeckEvents(deck) {
     if (STATE.activeRoom && !_roomSyncingAudio && !deck.ended) {
       if (STATE.activeRoom.permissions && STATE.activeRoom.permissions.can_control) {
         if (STATE.activeRoom.is_playing) {
-          _pushRoomState('pause', { position: deck.currentTime || 0 });
+          _pushRoomState('pause', { position: deck.currentTime || 0 }, { skipAudioSync: true });
         }
       } else if (STATE.activeRoom.is_playing) {
         STATE.roomAutoplayBlocked = true;
@@ -1742,7 +1743,7 @@ function _bindDeckEvents(deck) {
     const target = _computeRoomTargetPos(STATE.activeRoom);
     if (STATE.activeRoom.permissions && STATE.activeRoom.permissions.can_control) {
       if (Math.abs((deck.currentTime || 0) - target) > 1.2) {
-        _pushRoomState('seek', { position: deck.currentTime || 0 });
+        _pushRoomState('seek', { position: deck.currentTime || 0 }, { skipAudioSync: true });
       }
     } else if (Math.abs((deck.currentTime || 0) - target) > 1.5) {
       _roomSyncingAudio = true;
@@ -4447,9 +4448,15 @@ function roomModeLabel(mode, isPersonal = false) {
   return '🤝 Collaboratif';
 }
 
+function _isPersonalBroadcastHost(room = STATE.activeRoom) {
+  return Boolean(room && room.is_personal && room.permissions && room.permissions.is_host);
+}
+
 function _recordClockOffset(serverTsSec, t0Ms, t1Ms) {
   if (!serverTsSec) return;
   const rtt = Math.max(0, t1Ms - t0Ms);
+  // Ignore long-polling or stalled responses where RTT is not a true network round-trip!
+  if (rtt > 2000) return;
   const estServerNowMs = serverTsSec * 1000 + rtt / 2;
   const sample = estServerNowMs - t1Ms;
   if (STATE.roomClockSamples === 0) {
@@ -4662,13 +4669,15 @@ function _startRoomLoops(roomId) {
       const ctrl = new AbortController();
       _roomPollAbort = ctrl;
       const sinceV = STATE.activeRoom ? STATE.activeRoom.version : 0;
-      const t0 = Date.now();
+      const isBcHost = _isPersonalBroadcastHost();
+      const hpParam = (isBcHost && audioEl.src && !audioEl.paused && isFinite(audioEl.currentTime))
+        ? `&host_pos=${audioEl.currentTime.toFixed(1)}`
+        : '';
       try {
         const res = await fetch(
-          `/api/rooms/${encodeURIComponent(roomId)}?since_version=${sinceV}&wait=12&heartbeat=1`,
+          `/api/rooms/${encodeURIComponent(roomId)}?since_version=${sinceV}&wait=12&heartbeat=1${hpParam}`,
           { signal: ctrl.signal }
         );
-        const t1 = Date.now();
         const data = await res.json();
         if (runId !== _roomPollRunId) break;
         if (res.status === 404 && data.room_closed) {
@@ -4678,8 +4687,8 @@ function _startRoomLoops(roomId) {
           break;
         }
         if (res.ok) {
-          _recordClockOffset(data.server_ts, t0, t1);
-          _applyRoomSnapshot(data, { fromJoin: false });
+          // Never use long-poll latency for clock offset; host of personal broadcast is master clock
+          _applyRoomSnapshot(data, { fromJoin: false, skipAudioSync: _isPersonalBroadcastHost(data) });
         } else {
           await new Promise(r => setTimeout(r, 1500));
         }
@@ -4693,6 +4702,12 @@ function _startRoomLoops(roomId) {
 
   _roomSyncTimer = setInterval(() => {
     if (!STATE.activeRoom) return;
+    if (_isPersonalBroadcastHost()) {
+      // Host of personal broadcast drives the audio locally and is never sought or speed-shifted
+      if (audioEl.playbackRate !== 1.0) { try { audioEl.playbackRate = 1.0; } catch {} }
+      _updateRoomSyncBar();
+      return;
+    }
     if (STATE.activeRoom.is_playing && !audioEl.paused && !_roomSyncingAudio && !STATE.roomAutoplayBlocked) {
       _syncAudioToRoom(STATE.activeRoom, false);
     } else {
@@ -4895,7 +4910,7 @@ async function closeListeningRoom(roomId) {
   }
 }
 
-async function _pushRoomState(action, extra = {}) {
+async function _pushRoomState(action, extra = {}, opts = {}) {
   if (!STATE.activeRoom) return false;
   const rid = STATE.activeRoom.id;
   const t0 = Date.now();
@@ -4912,7 +4927,7 @@ async function _pushRoomState(action, extra = {}) {
       return false;
     }
     _recordClockOffset(data.server_ts, t0, t1);
-    _applyRoomSnapshot(data, { fromJoin: false });
+    _applyRoomSnapshot(data, { fromJoin: false, skipAudioSync: Boolean(opts.skipAudioSync) });
     return true;
   } catch (e) {
     toast(e.message, true);
@@ -5025,6 +5040,10 @@ function _updateRoomSyncBar() {
   }
   if (!r.is_playing) {
     box.innerHTML = `<span style="color:var(--orange)">⏸ En pause à ${fmtDur(r.position)}</span>`;
+    return;
+  }
+  if (_isPersonalBroadcastHost(r)) {
+    box.innerHTML = '<span style="color:var(--green)">📡 Diffusion en direct (votre lecteur pilote)</span>';
     return;
   }
   const absMs = Math.abs(STATE.roomDriftMs || 0);
@@ -6107,6 +6126,9 @@ async function toggleOfflineCollection(key, label, tracks, btnEl = null) {
     }
     delete idx[key];
     _saveOfflineIndex(idx);
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'OFFLINE_SYNC' });
+    }
     if (btnEl) btnEl.textContent = '✈️ Hors-ligne';
     toast(`Retiré du cache hors-ligne : ${label}`);
     if (STATE.libView === 'offline') loadLibraryOffline();
@@ -6128,6 +6150,9 @@ async function toggleOfflineCollection(key, label, tracks, btnEl = null) {
   }
   idx[key] = { key, label, cached_at: Date.now(), tracks: tracks.slice(0, maxTracks) };
   _saveOfflineIndex(idx);
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+    navigator.serviceWorker.controller.postMessage({ type: 'OFFLINE_SYNC' });
+  }
   if (btnEl) btnEl.textContent = '✈️ En cache ✓';
   toast(`✈️ « ${label} » sauvegardé hors-ligne (${ok}/${maxTracks} titres) !`);
   if (STATE.libView === 'offline') loadLibraryOffline();
