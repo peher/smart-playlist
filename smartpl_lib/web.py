@@ -3308,8 +3308,14 @@ def create_server(
                     return
                 ok_sig, err_sig = alexa.verifier.verify(self.headers, raw_body, alexa_body)
                 if not ok_sig:
+                    print(f"[ALEXA] Refus 400 : {err_sig}", flush=True)
                     self._send_json(400, {"error": err_sig or "Signature Alexa invalide."})
                     return
+                req_obj = alexa_body.get("request") or {}
+                req_label = req_obj.get("type") or "?"
+                if req_label == "IntentRequest":
+                    req_label = f"Intent:{(req_obj.get('intent') or {}).get('name', '?')}"
+                print(f"[ALEXA] Requête OK : {req_label}", flush=True)
                 conn = open_db(db_path)
                 try:
                     resp_payload = alexa.handle_request(

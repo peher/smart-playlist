@@ -10,6 +10,7 @@ import random
 import re
 import secrets
 import sqlite3
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -109,6 +110,35 @@ class AlexaSignatureVerifier:
         norm_path = os.path.normpath(p.path or "")
         return norm_path.startswith("/echo.api/")
 
+    @staticmethod
+    def _build_ssl_context() -> ssl.SSLContext:
+        """Construit un contexte TLS avec le bundle CA système (Fedora/Debian/custom Python)."""
+        candidates: List[str] = []
+        env_ca = (os.environ.get("SSL_CERT_FILE") or "").strip()
+        if env_ca:
+            candidates.append(env_ca)
+        defaults = ssl.get_default_verify_paths()
+        if defaults.cafile:
+            candidates.append(defaults.cafile)
+        try:
+            import certifi  # type: ignore
+
+            candidates.append(certifi.where())
+        except Exception:
+            pass
+        candidates.extend(
+            [
+                "/etc/pki/tls/certs/ca-bundle.crt",
+                "/etc/ssl/certs/ca-certificates.crt",
+                "/etc/ssl/ca-bundle.pem",
+                "/etc/ssl/cert.pem",
+            ]
+        )
+        for path in candidates:
+            if path and os.path.isfile(path):
+                return ssl.create_default_context(cafile=path)
+        return ssl.create_default_context()
+
     def _fetch_cert_pem(self, url: str) -> bytes:
         now = time.time()
         with self._lock:
@@ -116,7 +146,8 @@ class AlexaSignatureVerifier:
             if cached and (now - cached[1]) < 3600.0:
                 return cached[0]
         req = urllib.request.Request(url, headers={"User-Agent": "zikPR-Alexa/1.0"})
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
+        ctx = self._build_ssl_context()
+        with urllib.request.urlopen(req, timeout=5.0, context=ctx) as resp:
             if resp.status != 200:
                 raise ValueError(f"HTTP {resp.status} lors du téléchargement du certificat Alexa.")
             pem = resp.read(65536)
