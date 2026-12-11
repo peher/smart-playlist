@@ -1,7 +1,7 @@
 {
   "interactionModel": {
     "languageModel": {
-      "invocationName": "zik p r",
+      "invocationName": "zik",
       "intents": [
         {
           "name": "AMAZON.CancelIntent",
