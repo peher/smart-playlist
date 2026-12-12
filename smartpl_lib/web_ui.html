@@ -703,6 +703,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
       <button class="btn sm" id="menuBtn" title="Menu &amp; paramètres">⚙ Menu ▾</button>
       <div class="menu-drop" id="menuDrop">
         <button class="menu-item" id="playsAdminBtn" style="display:none">📊 Journal des écoutes</button>
+        <button class="menu-item" id="alexaMenuBtn" style="display:none">🔊 Enceintes Alexa (Echo)</button>
         <button class="menu-item" id="auditAdminBtn" style="display:none">🩺 Audit de la bibliothèque</button>
         <button class="menu-item" id="scanAdminBtn" style="display:none">⟳ Scanner la bibliothèque</button>
         <button class="menu-item" id="usersAdminBtn" style="display:none">👥 Gérer les utilisateurs</button>
@@ -6756,6 +6757,8 @@ async function loadAlexaRemoteState() {
       const hasStaged = STATE.alexaRemote.staged && STATE.alexaRemote.staged.track_count > 0 && !STATE.alexaRemote.staged.consumed;
       btn.classList.toggle('active', Boolean(hasStaged));
     }
+    const mbtn = $('#alexaMenuBtn');
+    if (mbtn) mbtn.style.display = STATE.alexaCanControl ? '' : 'none';
   } catch {}
 }
 
@@ -6889,8 +6892,8 @@ function renderAlexaModal(lastStatus = null) {
     ${sendBox}
     ${stagedHtml}
     ${devHtml}
-    <details ${speakers.length ? '' : 'open'} style="border-top:1px solid var(--border);padding-top:10px">
-      <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;margin-bottom:8px">⚙️ Mes enceintes Echo — démarrage en 1 clic sans parler (${speakers.length})</summary>
+    <div class="card" style="padding:12px;margin-top:8px">
+      <div style="font-weight:700;font-size:0.92rem;margin-bottom:8px">⚙️ Mes enceintes Echo — démarrage en 1 clic sans parler (${speakers.length})</div>
       ${spRows}
       <form id="alexaSpeakerForm" style="display:grid;gap:8px;margin-top:8px;padding:10px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid var(--border)">
         <div style="display:grid;grid-template-columns:1fr 90px;gap:8px">
@@ -6904,7 +6907,7 @@ function renderAlexaModal(lastStatus = null) {
           <button class="btn sm primary" type="submit">+ Ajouter l'enceinte</button>
         </div>
       </form>
-    </details>`;
+    </div>`;
 
   const form = $('#alexaSpeakerForm');
   if (form) {
@@ -6996,6 +6999,7 @@ async function deleteAlexaSpeaker(id) {
 }
 
 $('#plAlexaBtn').addEventListener('click', () => openAlexaModal());
+$('#alexaMenuBtn').addEventListener('click', () => { closeHeaderMenu(); openAlexaModal(); });
 $('#alexaModalBg').addEventListener('click', ev => {
   if (ev.target === $('#alexaModalBg')) $('#alexaModalBg').classList.remove('open');
 });
