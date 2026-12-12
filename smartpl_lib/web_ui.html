@@ -6764,10 +6764,11 @@ async function loadAlexaRemoteState() {
 
 function _buildCurrentQueueAlexaPayload() {
   if (!STATE.queue || !STATE.queue.length) return null;
-  const idx = Math.max(0, STATE.qIndex || 0);
+  const idx = Math.max(0, Number.isInteger(STATE.queueIdx) ? STATE.queueIdx : 0);
   const tail = STATE.queue.slice(idx);
   if (!tail.length) return null;
   const cur = tail[0];
+  if (!cur) return null;
   const label = tail.length === 1
     ? `${cur.title} de ${cur.artist}`
     : `la file en cours (${tail.length} titres)`;
@@ -6780,8 +6781,10 @@ function _buildCurrentQueueAlexaPayload() {
 }
 
 function _buildCurrentTrackAlexaPayload() {
-  if (!STATE.queue || STATE.qIndex < 0 || STATE.qIndex >= STATE.queue.length) return null;
-  const cur = STATE.queue[STATE.qIndex];
+  const idx = Number.isInteger(STATE.queueIdx) ? STATE.queueIdx : -1;
+  if (!STATE.queue || idx < 0 || idx >= STATE.queue.length) return null;
+  const cur = STATE.queue[idx];
+  if (!cur) return null;
   return {
     paths: [cur.path],
     label: `${cur.title} de ${cur.artist}`,
@@ -6791,11 +6794,15 @@ function _buildCurrentTrackAlexaPayload() {
 }
 
 async function openAlexaModal(pending = null) {
-  STATE.alexaPending = pending || _buildCurrentQueueAlexaPayload();
-  $('#alexaModalBg').classList.add('open');
-  $('#alexaModal').innerHTML = '<div style="padding:18px;color:var(--muted)">Chargement de l\'état Alexa…</div>';
-  await loadAlexaRemoteState();
-  renderAlexaModal();
+  try {
+    STATE.alexaPending = pending || _buildCurrentQueueAlexaPayload();
+    $('#alexaModalBg').classList.add('open');
+    $('#alexaModal').innerHTML = '<div style="padding:18px;color:var(--muted)">Chargement de l\'état Alexa…</div>';
+    await loadAlexaRemoteState();
+    renderAlexaModal();
+  } catch (e) {
+    $('#alexaModal').innerHTML = `<div style="padding:18px;color:var(--red)">Erreur d'affichage Alexa : ${esc(e && e.message ? e.message : String(e))}</div>`;
+  }
 }
 
 function renderAlexaModal(lastStatus = null) {
@@ -6808,7 +6815,7 @@ function renderAlexaModal(lastStatus = null) {
   let statusBanner = '';
   if (lastStatus) {
     const bg = lastStatus.error ? 'rgba(239,68,68,.14)' : 'rgba(16,185,129,.14)';
-    const bd = lastStatus.error ? 'var(--danger)' : 'var(--ok)';
+    const bd = lastStatus.error ? 'var(--red)' : 'var(--green)';
     statusBanner = `<div style="padding:10px 12px;border-radius:8px;background:${bg};border:1px solid ${bd};font-size:0.86rem;margin-bottom:12px">${lastStatus.html}</div>`;
   }
 
