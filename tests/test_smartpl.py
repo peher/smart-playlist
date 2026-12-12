@@ -1151,7 +1151,7 @@ def main() -> None:
 
             # 8e. Alexa AudioPlayer Skill (signature guard, intents, signed audio/cover, ENQUEUE, Pat account)
             alexa_model = json.loads(open(os.path.join(ROOT_DIR, "alexa", "interaction_model_fr.json"), encoding="utf-8").read())
-            assert alexa_model["interactionModel"]["languageModel"]["invocationName"] == "zik p r"
+            assert alexa_model["interactionModel"]["languageModel"]["invocationName"] == "ma platine"
 
             # Without signature headers and without SMARTPL_ALEXA_SKIP_VERIFY=1, /api/alexa must reject (400)
             try:
@@ -1239,6 +1239,80 @@ def main() -> None:
                 assert al_mood["response"]["directives"][0]["type"] == "AudioPlayer.Play"
                 al_surp = call_alexa({"type": "IntentRequest", "intent": {"name": "SurpriseAlbumIntent"}})
                 assert al_surp["response"]["directives"][0]["type"] == "AudioPlayer.Play"
+
+                # 8f. Alexa Remote Cast (web -> Echo staged queue + speaker webhook + security)
+                # Regular user Alice cannot send to Pat's Alexa or manage speakers
+                alice_rem = json.loads(op_alice.open(f"{burl}/api/alexa/remote").read().decode("utf-8"))
+                assert alice_rem["can_control"] is False
+                try:
+                    op_alice.open(urllib.request.Request(
+                        f"{burl}/api/alexa/remote/send",
+                        data=json.dumps({"album": "Tostaky"}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    ))
+                    assert False, "Non-admin user must get 403 on /api/alexa/remote/send"
+                except urllib.error.HTTPError as he:
+                    assert he.code == 403
+
+                # Local mock webhook server (simulating Voice Monkey / Home Assistant)
+                from http.server import BaseHTTPRequestHandler, HTTPServer
+                wh_hits = []
+                class _MockWH(BaseHTTPRequestHandler):
+                    def do_GET(self):
+                        wh_hits.append(("GET", self.path))
+                        self.send_response(200)
+                        self.end_headers()
+                        self.wfile.write(b'{"ok":true}')
+                    def log_message(self, *args):
+                        pass
+                wh_srv = HTTPServer(("127.0.0.1", 0), _MockWH)
+                wh_port = wh_srv.server_address[1]
+                wh_t = threading.Thread(target=wh_srv.serve_forever, daemon=True)
+                wh_t.start()
+                try:
+                    # Pat creates an Echo speaker webhook
+                    sp_add = json.loads(op_pat.open(urllib.request.Request(
+                        f"{burl}/api/alexa/speakers",
+                        data=json.dumps({
+                            "name": "Echo Salon",
+                            "method": "GET",
+                            "webhook_url": f"http://127.0.0.1:{wh_port}/trigger/salon",
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )).read().decode("utf-8"))
+                    sp_id = sp_add["speaker"]["id"]
+                    assert len(sp_add["speakers"]) == 1
+
+                    # Pat sends album Tostaky directly to Echo Salon -> stages queue & fires webhook!
+                    send_res = json.loads(op_pat.open(urllib.request.Request(
+                        f"{burl}/api/alexa/remote/send",
+                        data=json.dumps({"album": "Tostaky", "artist": "Noir Désir", "speaker_id": sp_id}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )).read().decode("utf-8"))
+                    assert send_res["ok"] is True and send_res["staged"]["track_count"] == 2
+                    assert send_res["webhook_triggered"] is True and send_res["webhook_ok"] is True
+                    assert ("GET", "/trigger/salon") in wh_hits
+
+                    # Fresh LaunchRequest immediately auto-plays the staged selection!
+                    al_auto = call_alexa({"type": "LaunchRequest"})
+                    assert al_auto["response"]["directives"][0]["type"] == "AudioPlayer.Play"
+                    assert "Tostaky" in al_auto["response"]["outputSpeech"]["text"]
+
+                    # PlayQueueIntent also replays staged selection on demand
+                    al_pq = call_alexa({"type": "IntentRequest", "intent": {"name": "PlayQueueIntent"}})
+                    assert al_pq["response"]["directives"][0]["type"] == "AudioPlayer.Play"
+
+                    # Cleanup speaker
+                    sp_del = json.loads(op_pat.open(urllib.request.Request(
+                        f"{burl}/api/alexa/speakers/{sp_id}", method="DELETE"
+                    )).read().decode("utf-8"))
+                    assert sp_del["deleted"] == sp_id and len(sp_del["speakers"]) == 0
+                finally:
+                    wh_srv.shutdown()
+                    wh_srv.server_close()
             finally:
                 os.environ.pop("SMARTPL_ALEXA_SKIP_VERIFY", None)
 

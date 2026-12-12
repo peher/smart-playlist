@@ -1083,6 +1083,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     <button class="btn sm" id="plAddPlBtn" title="Ajouter ce morceau à une playlist">+PL</button>
     <a class="btn sm" id="plDlBtn" download title="Télécharger ce morceau (MP3)" style="display:none">↓</a>
     <button class="btn sm" id="plBroadcastBtn" title="Diffuser mon écoute en direct (les autres peuvent rejoindre sans modifier)">📡</button>
+    <button class="btn sm" id="plAlexaBtn" title="Diffuser vers vos enceintes Amazon Echo (Alexa)" style="display:none">🔊 Alexa</button>
     <button class="btn sm" id="plLyricsBtn" title="Afficher les paroles">🎤</button>
     <button class="btn sm" id="plEqBtn" title="Égaliseur graphique &amp; normalisation du volume (LUFS)">🎛️</button>
     <button class="btn sm" id="plPartyBtn" title="Mode Plein Écran Soirée / TV (touche F)">📺</button>
@@ -1180,6 +1181,9 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 </div>
 <div class="modal-bg" id="gemModalBg">
   <div class="modal" id="gemModal" style="max-width:460px"></div>
+</div>
+<div class="modal-bg" id="alexaModalBg">
+  <div class="modal" id="alexaModal" style="max-width:640px"></div>
 </div>
 
 <div class="party-overlay" id="partyOverlay">
@@ -2843,6 +2847,7 @@ async function selectPlaylist(id) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn sm primary" onclick="playQueue(STATE.plDetailTracks, 0)">▶ Lire la playlist</button>
+        ${STATE.alexaCanControl ? `<button class="btn sm" onclick="openAlexaModal({playlist_id: ${p.id}, label: decodeURIComponent('${encArg('la playlist ' + p.name)}'), count: STATE.plDetailTracks.length})" title="Envoyer cette playlist vers vos enceintes Amazon Echo">🔊 Alexa</button>` : ''}
         ${p.is_smart ? `<button class="btn sm" onclick="selectPlaylist(${p.id})" title="Recalculer la sélection dynamique">↻ Rafraîchir</button>` : ''}
         ${(p.is_smart && canEdit) ? `<button class="btn sm" id="plEditRulesBtn">✎ Règles</button>` : ''}
         <a class="btn sm" href="/api/playlists/${p.id}/download" download title="Télécharger tous les MP3 de la playlist (+ M3U8) en archive ZIP">↓ Télécharger (ZIP)</a>
@@ -3481,7 +3486,7 @@ $('#playsModalBg').addEventListener('click', ev => { if (ev.target === $('#plays
 
 async function loadAppData() {
   try {
-    const jobs = [loadMeta(), loadPlaylists(), loadArtistSidebar()];
+    const jobs = [loadMeta(), loadPlaylists(), loadArtistSidebar(), loadAlexaRemoteState()];
     if (STATE.user) {
       jobs.push(
         api('/api/starred').then(st => {
@@ -3733,6 +3738,7 @@ async function openAlbumDetail(artist, album) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary sm" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Lire l'album</button>
+          ${STATE.alexaCanControl ? `<button class="btn sm" onclick="openAlexaModal({album: decodeURIComponent('${encArg(det.album)}'), artist: decodeURIComponent('${encArg(det.artist)}'), label: decodeURIComponent('${encArg("l'album " + det.album + " de " + det.artist)}'), count: STATE.libDetailTracks.length})" title="Envoyer cet album vers vos enceintes Amazon Echo">🔊 Alexa</button>` : ''}
           <button class="btn sm" onclick="playNextMany(STATE.libDetailTracks, decodeURIComponent('${encArg(det.album)}'))" title="Insérer cet album juste après le titre en cours">⤵ Lire ensuite</button>
           <a class="btn sm" href="${albumDlUrl(det.artist, det.album)}" download title="Télécharger tous les MP3 de l'album (+ pochette) en archive ZIP">↓ Télécharger l'album (ZIP)</a>
           <button class="btn sm" onclick="STATE.libDetailTracks.forEach(t => addToQueue(t))">+ Ajouter à la file</button>
@@ -3774,6 +3780,7 @@ async function openArtistDetail(artist) {
         <div style="font-size:0.86rem;color:var(--muted);margin-bottom:12px">${det.album_count} album${det.album_count > 1 ? 's' : ''} • ${det.track_count} titres</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn primary sm" onclick="launchArtistRadio(decodeURIComponent('${artEnc}'))">Radio acoustique autour de cet artiste</button>
+          ${STATE.alexaCanControl ? `<button class="btn sm" onclick="openAlexaModal({artist: decodeURIComponent('${artEnc}'), label: decodeURIComponent('${artEnc}'), count: ${det.track_count}})" title="Envoyer cet artiste vers vos enceintes Amazon Echo">🔊 Alexa</button>` : ''}
           <button class="btn sm" onclick="copyShareLink('${artHash}', decodeURIComponent('${artEnc}'))" title="Copier un lien direct vers cet artiste">🔗 Lien</button>
           ${STATE.user ? `<button class="btn sm" onclick="toggleStar('artist', decodeURIComponent('${artEnc}'), this, true)">${det.starred ? '♥ Artiste favori' : '♡ Ajouter aux favoris'}</button>` : ''}
         </div>
@@ -6727,6 +6734,270 @@ let _sbFilterTm = null;
 $('#sbArtistFilter').addEventListener('input', () => {
   clearTimeout(_sbFilterTm);
   _sbFilterTm = setTimeout(renderArtistSidebar, 100);
+});
+
+// --- Diffusion vers Amazon Echo (Alexa Remote Cast & Webhooks) ---
+STATE.alexaCanControl = false;
+STATE.alexaRemote = { staged: null, active_devices: [], speakers: [] };
+STATE.alexaPending = null;
+
+async function loadAlexaRemoteState() {
+  try {
+    const data = await api('/api/alexa/remote');
+    STATE.alexaCanControl = Boolean(data.can_control);
+    STATE.alexaRemote = {
+      staged: data.staged || null,
+      active_devices: data.active_devices || [],
+      speakers: data.speakers || [],
+    };
+    const btn = $('#plAlexaBtn');
+    if (btn) {
+      btn.style.display = STATE.alexaCanControl ? '' : 'none';
+      const hasStaged = STATE.alexaRemote.staged && STATE.alexaRemote.staged.track_count > 0 && !STATE.alexaRemote.staged.consumed;
+      btn.classList.toggle('active', Boolean(hasStaged));
+    }
+  } catch {}
+}
+
+function _buildCurrentQueueAlexaPayload() {
+  if (!STATE.queue || !STATE.queue.length) return null;
+  const idx = Math.max(0, STATE.qIndex || 0);
+  const tail = STATE.queue.slice(idx);
+  if (!tail.length) return null;
+  const cur = tail[0];
+  const label = tail.length === 1
+    ? `${cur.title} de ${cur.artist}`
+    : `la file en cours (${tail.length} titres)`;
+  return {
+    paths: tail.map(t => t.path),
+    label,
+    count: tail.length,
+    auto_dj: Boolean(STATE.autoDj),
+  };
+}
+
+function _buildCurrentTrackAlexaPayload() {
+  if (!STATE.queue || STATE.qIndex < 0 || STATE.qIndex >= STATE.queue.length) return null;
+  const cur = STATE.queue[STATE.qIndex];
+  return {
+    paths: [cur.path],
+    label: `${cur.title} de ${cur.artist}`,
+    count: 1,
+    auto_dj: true,
+  };
+}
+
+async function openAlexaModal(pending = null) {
+  STATE.alexaPending = pending || _buildCurrentQueueAlexaPayload();
+  $('#alexaModalBg').classList.add('open');
+  $('#alexaModal').innerHTML = '<div style="padding:18px;color:var(--muted)">Chargement de l\'état Alexa…</div>';
+  await loadAlexaRemoteState();
+  renderAlexaModal();
+}
+
+function renderAlexaModal(lastStatus = null) {
+  const modal = $('#alexaModal');
+  if (!modal) return;
+  const pend = STATE.alexaPending;
+  const { staged, active_devices, speakers } = STATE.alexaRemote;
+  const curTrack = _buildCurrentTrackAlexaPayload();
+
+  let statusBanner = '';
+  if (lastStatus) {
+    const bg = lastStatus.error ? 'rgba(239,68,68,.14)' : 'rgba(16,185,129,.14)';
+    const bd = lastStatus.error ? 'var(--danger)' : 'var(--ok)';
+    statusBanner = `<div style="padding:10px 12px;border-radius:8px;background:${bg};border:1px solid ${bd};font-size:0.86rem;margin-bottom:12px">${lastStatus.html}</div>`;
+  }
+
+  let sendBox = '';
+  if (pend) {
+    const speakerBtns = speakers.map(sp =>
+      `<button class="btn primary sm" onclick="sendToAlexa(${sp.id})" title="Charge la file et déclenche le webhook de ${esc(sp.name)}">▶ Lancer sur ${esc(sp.name)}</button>`
+    ).join('');
+    sendBox = `
+      <div class="card" style="padding:12px;margin-bottom:12px">
+        <div style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Sélection prête à envoyer</div>
+        <div style="font-weight:700;font-size:0.98rem;margin-bottom:10px">🎵 ${esc(pend.label || 'Sélection')}${pend.count ? ` <span style="color:var(--muted);font-weight:400">(${pend.count} titre${pend.count > 1 ? 's' : ''})</span>` : ''}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${speakerBtns}
+          <button class="btn ${speakers.length ? '' : 'primary'} sm" onclick="sendToAlexa(null)">📤 Préparer pour Alexa${speakers.length ? ' (sans webhook)' : ''}</button>
+          ${(curTrack && pend.count > 1) ? `<button class="btn sm" onclick="STATE.alexaPending=_buildCurrentTrackAlexaPayload();renderAlexaModal()" title="Envoyer uniquement le morceau actuel">Uniquement le titre en cours</button>` : ''}
+        </div>
+        <div style="font-size:0.78rem;color:var(--muted);margin-top:8px">
+          ${speakers.length
+            ? 'Cliquez sur une enceinte pour lancer directement sans parler, ou sur « Préparer » puis dites <b>« Alexa, ouvre ma platine »</b>.'
+            : 'Après avoir cliqué, dites simplement <b>« Alexa, ouvre ma platine »</b> sur votre Echo (ou <b>« Alexa, suivant »</b> si la platine joue déjà).'}
+        </div>
+      </div>`;
+  } else {
+    sendBox = `
+      <div class="card" style="padding:12px;margin-bottom:12px;color:var(--muted);font-size:0.86rem">
+        Lancez une lecture sur zikPR ou cliquez sur <b>🔊 Alexa</b> depuis n'importe quel album, artiste ou playlist pour l'envoyer vers vos enceintes Echo.
+      </div>`;
+  }
+
+  let stagedHtml = '';
+  if (staged && staged.track_count > 0) {
+    const stateTag = staged.consumed
+      ? '<span class="badge">Déjà lancée</span>'
+      : '<span class="badge maj">Prête à lancer</span>';
+    const prevList = (staged.preview || []).map((t, i) =>
+      `<div style="font-size:0.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${i + 1}. <b>${esc(t.title)}</b> — ${esc(t.artist)}</div>`
+    ).join('');
+    stagedHtml = `
+      <div class="card" style="padding:12px;margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+          <div style="font-size:0.84rem;font-weight:700">File en attente sur Alexa : ${esc(staged.label)} (${staged.track_count} titres)</div>
+          ${stateTag}
+        </div>
+        ${prevList}
+      </div>`;
+  }
+
+  let devHtml = '';
+  if (active_devices && active_devices.length) {
+    devHtml = `
+      <div style="margin-bottom:12px">
+        <div style="font-size:0.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Echo récents</div>
+        ${active_devices.map(d => `
+          <div style="font-size:0.82rem;padding:6px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px">
+            <span>🔊 Echo …${esc(d.device_id_short)}</span>
+            <span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${d.current_track ? `${esc(d.current_track.artist)} — ${esc(d.current_track.title)}` : 'En veille'}</span>
+          </div>
+        `).join('')}
+      </div>`;
+  }
+
+  const spRows = speakers.length
+    ? speakers.map(sp => `
+      <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px">
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:600;font-size:0.88rem">🔊 ${esc(sp.name)} <span class="badge">${esc(sp.method)}</span></div>
+          <div style="font-size:0.75rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sp.webhook_url)}</div>
+        </div>
+        <button class="btn sm" onclick="testAlexaSpeaker(${sp.id})" title="Tester ce webhook">Tester</button>
+        <button class="btn sm danger" onclick="deleteAlexaSpeaker(${sp.id})" title="Supprimer cette enceinte">✕</button>
+      </div>`).join('')
+    : '<div style="font-size:0.82rem;color:var(--muted);margin-bottom:8px">Aucune enceinte configurée. Ajoutez un webhook <b>Voice Monkey</b> (gratuit) ou <b>Home Assistant</b> ci-dessous pour démarrer vos Echo en 1 clic sans parler.</div>';
+
+  modal.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3 style="margin:0;font-size:1.1rem">🔊 Diffuser vers Amazon Echo</h3>
+      <button class="btn sm" onclick="$('#alexaModalBg').classList.remove('open')">Fermer</button>
+    </div>
+    ${statusBanner}
+    ${sendBox}
+    ${stagedHtml}
+    ${devHtml}
+    <details ${speakers.length ? '' : 'open'} style="border-top:1px solid var(--border);padding-top:10px">
+      <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;margin-bottom:8px">⚙️ Mes enceintes Echo — démarrage en 1 clic sans parler (${speakers.length})</summary>
+      ${spRows}
+      <form id="alexaSpeakerForm" style="display:grid;gap:8px;margin-top:8px;padding:10px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid var(--border)">
+        <div style="display:grid;grid-template-columns:1fr 90px;gap:8px">
+          <input type="text" id="alexaSpName" placeholder="Nom (ex. Echo Salon, Partout…)" required>
+          <select id="alexaSpMethod"><option value="GET">GET</option><option value="POST">POST</option></select>
+        </div>
+        <input type="url" id="alexaSpUrl" placeholder="URL Webhook Voice Monkey ou Home Assistant (https://…)" required>
+        <input type="text" id="alexaSpBody" placeholder="Corps JSON optionnel (pour POST Home Assistant, ex. {})">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-size:0.75rem;color:var(--muted)">Astuce Voice Monkey : créez un déclencheur → Routine Alexa avec action personnalisée <code>ouvre ma platine</code> sur l'Echo choisi.</span>
+          <button class="btn sm primary" type="submit">+ Ajouter l'enceinte</button>
+        </div>
+      </form>
+    </details>`;
+
+  const form = $('#alexaSpeakerForm');
+  if (form) {
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      try {
+        const res = await api('/api/alexa/speakers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: $('#alexaSpName').value.trim(),
+            method: $('#alexaSpMethod').value,
+            webhook_url: $('#alexaSpUrl').value.trim(),
+            body_json: $('#alexaSpBody').value.trim(),
+          }),
+        });
+        STATE.alexaRemote.speakers = res.speakers || [];
+        toast('Enceinte Echo enregistrée !');
+        renderAlexaModal({ html: `✅ Enceinte <b>${esc(res.speaker.name)}</b> ajoutée !` });
+      } catch (e) {
+        toast(e.message, true);
+      }
+    });
+  }
+}
+
+async function sendToAlexa(speakerId = null) {
+  const pend = STATE.alexaPending;
+  if (!pend) return;
+  try {
+    const payload = { ...pend };
+    if (speakerId) payload.speaker_id = speakerId;
+    const res = await api('/api/alexa/remote/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    STATE.alexaRemote.staged = res.staged || null;
+    const btn = $('#plAlexaBtn');
+    if (btn) btn.classList.add('active');
+    if (res.webhook_triggered) {
+      if (res.webhook_ok) {
+        toast(`Lancé sur ${res.speaker_name} !`);
+        renderAlexaModal({
+          html: `🚀 <b>${esc(res.staged.label)}</b> (${res.staged.track_count} titres) envoyé et déclenché sur <b>${esc(res.speaker_name)}</b> !`,
+        });
+      } else {
+        renderAlexaModal({
+          error: true,
+          html: `File prête (${res.staged.track_count} titres), mais le webhook de <b>${esc(res.speaker_name)}</b> a répondu : <code>${esc(res.webhook_message)}</code>. Vous pouvez toujours dire <b>« Alexa, ouvre ma platine »</b>.`,
+        });
+      }
+    } else {
+      toast('Sélection prête pour Alexa !');
+      renderAlexaModal({
+        html: `✅ <b>${esc(res.staged.label)}</b> (${res.staged.track_count} titres) prêt ! Dites <b>« Alexa, ouvre ma platine »</b> sur votre Echo (ou <b>« Alexa, suivant »</b> si elle joue déjà).`,
+      });
+    }
+  } catch (e) {
+    toast(e.message, true);
+    renderAlexaModal({ error: true, html: `❌ ${esc(e.message)}` });
+  }
+}
+
+async function testAlexaSpeaker(id) {
+  try {
+    const res = await api(`/api/alexa/speakers/${id}/test`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (res.ok) {
+      toast(`Webhook ${res.speaker} OK (${res.message})`);
+      renderAlexaModal({ html: `✅ Webhook <b>${esc(res.speaker)}</b> déclenché avec succès (${esc(res.message)}).` });
+    } else {
+      renderAlexaModal({ error: true, html: `❌ Échec webhook <b>${esc(res.speaker)}</b> : <code>${esc(res.message)}</code>` });
+    }
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function deleteAlexaSpeaker(id) {
+  if (!confirm('Supprimer cette enceinte Echo ?')) return;
+  try {
+    const res = await api(`/api/alexa/speakers/${id}`, { method: 'DELETE' });
+    STATE.alexaRemote.speakers = res.speakers || [];
+    toast('Enceinte supprimée.');
+    renderAlexaModal();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+$('#plAlexaBtn').addEventListener('click', () => openAlexaModal());
+$('#alexaModalBg').addEventListener('click', ev => {
+  if (ev.target === $('#alexaModalBg')) $('#alexaModalBg').classList.remove('open');
 });
 
 initAll().then(() => startNowPlayingPolling());

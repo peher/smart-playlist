@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -267,7 +268,154 @@ class AlexaSkillManager:
         self._media_tokens: Dict[str, Tuple[str, float]] = {}
         # play_token -> (device_id, track_index, track_path)
         self._play_tokens: Dict[str, Tuple[str, int, str]] = {}
+        # File d'attente télécommandée depuis music.peher.fr -> Alexa
+        self._staged_queue: List[Track] = []
+        self._staged_label: str = ""
+        self._staged_at: float = 0.0
+        self._staged_by: str = ""
+        self._staged_consumed: bool = False
+        self._staged_auto_dj: bool = False
         self.verifier = AlexaSignatureVerifier()
+
+    def stage_remote_queue(
+        self,
+        tracks: List[Track],
+        label: str = "",
+        username: str = "",
+        auto_dj: bool = False,
+    ) -> Dict[str, Any]:
+        """Prépare une file de lecture envoyée depuis l'interface web pour Alexa."""
+        clean = list(tracks[:200])
+        now = time.time()
+        lbl = (label or "").strip()
+        if not lbl and clean:
+            if len(clean) == 1:
+                lbl = f"{clean[0].title} — {clean[0].artist}"
+            else:
+                lbl = f"Sélection ({len(clean)} titres)"
+        with self._lock:
+            self._staged_queue = clean
+            self._staged_label = lbl
+            self._staged_at = now
+            self._staged_by = username or ""
+            self._staged_consumed = False
+            self._staged_auto_dj = bool(auto_dj)
+            # Si un Echo est déjà en cours de lecture, on insère la nouvelle file juste après
+            # le titre en cours : un simple « Alexa, suivant » (ou la fin du titre) y bascule !
+            for d in self._devices.values():
+                if d.queue and 0 <= d.index < len(d.queue):
+                    d.queue = d.queue[: d.index + 1] + list(clean)
+                    d.enqueued_token = ""
+        return self._staged_summary()
+
+    def _staged_summary(self) -> Dict[str, Any]:
+        with self._lock:
+            preview = [
+                {
+                    "title": t.title or os.path.basename(t.path),
+                    "artist": t.artist or "",
+                    "album": t.album or "",
+                    "duration": round(float(t.duration or 0.0), 1),
+                }
+                for t in self._staged_queue[:6]
+            ]
+            return {
+                "label": self._staged_label,
+                "track_count": len(self._staged_queue),
+                "staged_at": self._staged_at,
+                "staged_by": self._staged_by,
+                "consumed": self._staged_consumed,
+                "preview": preview,
+            }
+
+    def get_remote_state(self) -> Dict[str, Any]:
+        now = time.time()
+        with self._lock:
+            staged = self._staged_summary()
+            devices: List[Dict[str, Any]] = []
+            for d in sorted(self._devices.values(), key=lambda x: x.updated_at, reverse=True):
+                if (now - d.updated_at) > 24 * 3600:
+                    continue
+                cur = d.queue[d.index] if 0 <= d.index < len(d.queue) else None
+                devices.append(
+                    {
+                        "device_id_short": (d.device_id[-8:] if len(d.device_id) > 8 else d.device_id),
+                        "queue_len": len(d.queue),
+                        "index": d.index,
+                        "updated_at": d.updated_at,
+                        "current_track": (
+                            {
+                                "title": cur.title or os.path.basename(cur.path),
+                                "artist": cur.artist or "",
+                                "album": cur.album or "",
+                            }
+                            if cur
+                            else None
+                        ),
+                    }
+                )
+        return {"staged": staged, "active_devices": devices[:6]}
+
+    def trigger_speaker_webhook(self, speaker: Dict[str, Any]) -> Tuple[bool, int, str]:
+        """Déclenche un webhook Voice Monkey / Home Assistant / personnalisé pour lancer Alexa."""
+        url = str(speaker.get("webhook_url") or "").strip()
+        method = str(speaker.get("method") or "GET").strip().upper()
+        body_str = str(speaker.get("body_json") or "").strip()
+        try:
+            parsed = urllib.parse.urlparse(url)
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+                return False, 0, "URL de webhook invalide (http:// ou https:// requis)."
+        except Exception:
+            return False, 0, "URL de webhook invalide."
+
+        data: Optional[bytes] = None
+        headers = {"User-Agent": "zikPR-AlexaRemote/1.0"}
+        if method == "POST":
+            if body_str:
+                data = body_str.encode("utf-8")
+                headers["Content-Type"] = "application/json; charset=utf-8"
+            else:
+                data = b"{}"
+                headers["Content-Type"] = "application/json; charset=utf-8"
+        else:
+            method = "GET"
+
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        ctx = self.verifier._build_ssl_context() if url.lower().startswith("https://") else None
+        try:
+            with urllib.request.urlopen(req, timeout=6.0, context=ctx) as resp:
+                code = int(getattr(resp, "status", 200) or 200)
+                return (200 <= code < 300), code, f"HTTP {code}"
+        except urllib.error.HTTPError as exc:
+            return False, int(exc.code or 0), f"HTTP {exc.code} ({exc.reason})"
+        except Exception as exc:
+            return False, 0, str(exc)
+
+    def _start_staged_queue(self, dev: AlexaDeviceState, base_url: str, announce: bool = True) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            if not self._staged_queue:
+                return None
+            tracks = list(self._staged_queue)
+            label = self._staged_label
+            auto_dj = self._staged_auto_dj
+            self._staged_consumed = True
+        first = tracks[0]
+        if not announce:
+            speech = ""
+        elif len(tracks) == 1:
+            speech = f"Je lance {first.title} de {first.artist}."
+        elif label:
+            speech = f"Je lance {label} sur zikPR."
+        else:
+            speech = f"Je lance votre sélection : {first.title} de {first.artist}."
+        return self._start_queue(
+            dev,
+            tracks,
+            base_url,
+            speech,
+            auto_dj=auto_dj,
+            card_title=label or f"{first.artist} — {first.title}",
+        )
 
     def _get_device(self, device_id: str) -> AlexaDeviceState:
         did = device_id or "default"
@@ -638,6 +786,16 @@ class AlexaSkillManager:
 
         # --- 2. LaunchRequest ---
         if req_type == "LaunchRequest":
+            # Si une sélection vient d'être envoyée depuis music.peher.fr (< 10 min, non encore lancée),
+            # un simple « Alexa, ouvre ma platine » (ou une routine Voice Monkey) la démarre tout de suite !
+            should_autoplay = False
+            with self._lock:
+                if self._staged_queue and (not self._staged_consumed) and (time.time() - self._staged_at) < 600.0:
+                    should_autoplay = True
+            if should_autoplay:
+                res = self._start_staged_queue(dev, base_url, announce=True)
+                if res is not None:
+                    return res
             return self._speech_response(
                 "Bienvenue sur zikPR ! Que souhaitez-vous écouter ? Un artiste, un album, une playlist, une ambiance calme ou soirée, vos favoris, ou un album surprise ?",
                 end_session=False,
@@ -702,6 +860,17 @@ class AlexaSkillManager:
             with self._lock:
                 dev.loop = False
             return self._speech_response("Répétition désactivée.", end_session=True)
+
+        if iname == "PlayQueueIntent":
+            res = self._start_staged_queue(dev, base_url, announce=True)
+            if res is not None:
+                return res
+            if dev.queue:
+                return self._handle_resume(dev, base_url, audio_ctx, silent=False)
+            return self._speech_response(
+                "Aucune sélection n'a été envoyée depuis zikPR pour le moment. Cliquez sur Envoyer vers Alexa sur le site, puis relancez-moi.",
+                end_session=True,
+            )
 
         if iname == "WhatsPlayingIntent":
             with self._lock:
@@ -858,6 +1027,16 @@ class AlexaSkillManager:
         return self._speech_response("" if silent else "Lecture arrêtée.", end_session=True, directives=[{"type": "AudioPlayer.Stop"}])
 
     def _handle_resume(self, dev: AlexaDeviceState, base_url: str, audio_ctx: Dict[str, Any], silent: bool = True) -> Dict[str, Any]:
+        # Si une file fraîche vient d'être envoyée depuis le web, « reprendre » la démarre directement
+        with self._lock:
+            fresh_staged = bool(
+                self._staged_queue and (not self._staged_consumed) and (time.time() - self._staged_at) < 3600.0
+            )
+            no_dev_queue = not dev.queue or dev.index < 0 or dev.index >= len(dev.queue)
+        if fresh_staged or (no_dev_queue and self._staged_queue):
+            res = self._start_staged_queue(dev, base_url, announce=not silent)
+            if res is not None:
+                return res
         with self._lock:
             if not dev.queue or dev.index < 0 or dev.index >= len(dev.queue):
                 return self._speech_response("Aucun morceau à reprendre sur zikPR.", end_session=True)

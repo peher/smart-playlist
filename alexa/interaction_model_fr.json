@@ -204,6 +204,24 @@
             "quel est cet artiste",
             "ce qui est en cours de lecture"
           ]
+        },
+        {
+          "name": "PlayQueueIntent",
+          "slots": [],
+          "samples": [
+            "joue ma file",
+            "de jouer ma file",
+            "lance ma file",
+            "de lancer ma file",
+            "mets ma file",
+            "de mettre ma file",
+            "ma file",
+            "ma sélection",
+            "joue ma sélection",
+            "de jouer ma sélection",
+            "depuis le site",
+            "ce que j'ai envoyé"
+          ]
         }
       ],
       "types": [

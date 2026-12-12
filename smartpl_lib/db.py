@@ -261,6 +261,15 @@ CREATE TABLE IF NOT EXISTS share_links (
     FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_share_links_owner ON share_links(created_by, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS alexa_speakers (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    webhook_url  TEXT NOT NULL,
+    method       TEXT NOT NULL DEFAULT 'GET',
+    body_json    TEXT NOT NULL DEFAULT '',
+    created_at   REAL NOT NULL
+);
 """
 
 
@@ -2189,5 +2198,87 @@ def list_share_links(conn: sqlite3.Connection, created_by: Optional[int] = None,
 
 def delete_share_link(conn: sqlite3.Connection, token: str) -> bool:
     cur = conn.execute("DELETE FROM share_links WHERE token = ?", (token,))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Alexa remote speakers (Voice Monkey / Home Assistant / custom webhooks)
+# ---------------------------------------------------------------------------
+
+
+def list_alexa_speakers(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT id, name, webhook_url, method, body_json, created_at FROM alexa_speakers ORDER BY name COLLATE NOCASE ASC, id ASC"
+    ).fetchall()
+    return [
+        {
+            "id": int(r["id"]),
+            "name": str(r["name"] or ""),
+            "webhook_url": str(r["webhook_url"] or ""),
+            "method": str(r["method"] or "GET").upper(),
+            "body_json": str(r["body_json"] or ""),
+            "created_at": float(r["created_at"] or 0.0),
+        }
+        for r in rows
+    ]
+
+
+def get_alexa_speaker(conn: sqlite3.Connection, speaker_id: int) -> Optional[Dict[str, Any]]:
+    r = conn.execute(
+        "SELECT id, name, webhook_url, method, body_json, created_at FROM alexa_speakers WHERE id = ?",
+        (int(speaker_id),),
+    ).fetchone()
+    if not r:
+        return None
+    return {
+        "id": int(r["id"]),
+        "name": str(r["name"] or ""),
+        "webhook_url": str(r["webhook_url"] or ""),
+        "method": str(r["method"] or "GET").upper(),
+        "body_json": str(r["body_json"] or ""),
+        "created_at": float(r["created_at"] or 0.0),
+    }
+
+
+def save_alexa_speaker(
+    conn: sqlite3.Connection,
+    name: str,
+    webhook_url: str,
+    method: str = "GET",
+    body_json: str = "",
+    speaker_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    clean_name = sanitize_utf8((name or "").strip())[:80]
+    clean_url = (webhook_url or "").strip()
+    clean_method = "POST" if str(method or "GET").strip().upper() == "POST" else "GET"
+    clean_body = sanitize_utf8((body_json or "").strip())[:4000]
+    now = time.time()
+    if speaker_id is not None:
+        conn.execute(
+            "UPDATE alexa_speakers SET name = ?, webhook_url = ?, method = ?, body_json = ? WHERE id = ?",
+            (clean_name, clean_url, clean_method, clean_body, int(speaker_id)),
+        )
+        conn.commit()
+        res = get_alexa_speaker(conn, int(speaker_id))
+        if res:
+            return res
+    cur = conn.execute(
+        "INSERT INTO alexa_speakers (name, webhook_url, method, body_json, created_at) VALUES (?, ?, ?, ?, ?)",
+        (clean_name, clean_url, clean_method, clean_body, now),
+    )
+    conn.commit()
+    return get_alexa_speaker(conn, int(cur.lastrowid)) or {
+        "id": int(cur.lastrowid),
+        "name": clean_name,
+        "webhook_url": clean_url,
+        "method": clean_method,
+        "body_json": clean_body,
+        "created_at": now,
+    }
+
+
+def delete_alexa_speaker(conn: sqlite3.Connection, speaker_id: int) -> bool:
+    cur = conn.execute("DELETE FROM alexa_speakers WHERE id = ?", (int(speaker_id),))
     conn.commit()
     return cur.rowcount > 0

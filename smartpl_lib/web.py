@@ -54,9 +54,11 @@ from .db import (
     add_tracks_to_playlist,
     create_recommendation,
     create_share_link,
+    delete_alexa_speaker,
     delete_playlist,
     delete_recommendation,
     delete_share_link,
+    get_alexa_speaker,
     get_cached_lyrics,
     get_personal_stats,
     get_playlist,
@@ -67,6 +69,7 @@ from .db import (
     get_starred_keys,
     get_stats,
     increment_share_views,
+    list_alexa_speakers,
     list_playlists,
     list_recommendations,
     list_share_links,
@@ -77,6 +80,7 @@ from .db import (
     record_play,
     remove_track_from_playlist,
     rename_playlist,
+    save_alexa_speaker,
     save_cached_lyrics,
     save_playlist,
     star_item,
@@ -2924,6 +2928,29 @@ def create_server(
                     self._send_json(200, {"shares": links})
                     return
 
+                if path == "/api/alexa/remote":
+                    target_name = (os.environ.get("SMARTPL_ALEXA_USER") or "Pat").strip().lower()
+                    can_ctrl = (
+                        (user is None)
+                        or (user.role == "admin")
+                        or (user.username.strip().lower() == target_name)
+                    )
+                    if not can_ctrl:
+                        self._send_json(200, {"can_control": False, "staged": None, "active_devices": [], "speakers": []})
+                        return
+                    rstate = alexa.get_remote_state()
+                    speakers = list_alexa_speakers(conn)
+                    self._send_json(
+                        200,
+                        {
+                            "can_control": True,
+                            "staged": rstate["staged"],
+                            "active_devices": rstate["active_devices"],
+                            "speakers": speakers,
+                        },
+                    )
+                    return
+
                 m_room_quiz = re.match(r"^/api/rooms/([A-Za-z0-9_-]{2,40})/quiz$", path)
                 if m_room_quiz:
                     qid = quiz_mgr.get_room_quiz_id(m_room_quiz.group(1))
@@ -3641,6 +3668,157 @@ def create_server(
                     self._send_json(200, {"share": sh})
                     return
 
+                if path == "/api/alexa/remote/send":
+                    target_name = (os.environ.get("SMARTPL_ALEXA_USER") or "Pat").strip().lower()
+                    can_ctrl = (
+                        (user is None)
+                        or (user.role == "admin")
+                        or (user.username.strip().lower() == target_name)
+                    )
+                    if not can_ctrl:
+                        self._send_json(403, {"error": "Seul l'administrateur ou le propriétaire Alexa peut piloter les enceintes Echo."})
+                        return
+                    sel_tracks: List[Track] = []
+                    label = str(body.get("label") or "").strip()
+                    auto_dj = bool(body.get("auto_dj", False))
+
+                    raw_paths = body.get("paths")
+                    if isinstance(raw_paths, list) and raw_paths:
+                        clean_p = [str(p) for p in raw_paths[:200] if str(p).strip()]
+                        if clean_p:
+                            ph = ",".join("?" for _ in clean_p)
+                            by_p = {
+                                r["path"]: _row_to_track(r)
+                                for r in conn.execute(f"SELECT * FROM tracks WHERE path IN ({ph})", tuple(clean_p)).fetchall()
+                            }
+                            sel_tracks = [by_p[p] for p in clean_p if p in by_p]
+                    elif body.get("playlist_id") not in (None, ""):
+                        pl_obj, static_trs = get_playlist(conn, int(body["playlist_id"]))
+                        if not pl_obj or not self._can_view_playlist(pl_obj, user):
+                            self._send_json(404, {"error": "Playlist introuvable ou privée."})
+                            return
+                        sel_tracks = _resolve_playlist_tracks(
+                            conn, pl_obj, static_trs, user=user, analyzed_tracks=cache.get_analyzed_tracks(conn)
+                        )
+                        if not label:
+                            label = f"la playlist {pl_obj.name}"
+                    elif body.get("album"):
+                        alb_q = str(body.get("album") or "").strip()
+                        art_q = str(body.get("artist") or "").strip()
+                        if art_q:
+                            rows = conn.execute(
+                                "SELECT * FROM tracks WHERE LOWER(album) = LOWER(?) AND LOWER(artist) = LOWER(?)",
+                                (alb_q, art_q),
+                            ).fetchall()
+                            if not rows:
+                                rows = conn.execute(
+                                    "SELECT * FROM tracks WHERE LOWER(album) = LOWER(?)",
+                                    (alb_q,),
+                                ).fetchall()
+                        else:
+                            rows = conn.execute("SELECT * FROM tracks WHERE LOWER(album) = LOWER(?)", (alb_q,)).fetchall()
+                        trs = [_row_to_track(r) for r in rows]
+                        trs.sort(key=lambda t: (os.path.basename(t.path).lower(), t.title.lower()))
+                        # Try numeric track prefix order when available
+                        from .subsonic import _guess_track_number
+                        trs.sort(key=lambda t: (_guess_track_number(t.path) or 9999, t.title.lower()))
+                        sel_tracks = trs
+                        if not label:
+                            label = f"l'album {alb_q}" + (f" de {art_q}" if art_q else "")
+                    elif body.get("artist"):
+                        art_q = str(body.get("artist") or "").strip()
+                        rows = conn.execute("SELECT * FROM tracks WHERE LOWER(artist) = LOWER(?)", (art_q,)).fetchall()
+                        sel_tracks = [_row_to_track(r) for r in rows][:120]
+                        auto_dj = True
+                        if not label:
+                            label = art_q
+
+                    if not sel_tracks:
+                        self._send_json(400, {"error": "Aucun morceau à envoyer vers Alexa."})
+                        return
+
+                    staged = alexa.stage_remote_queue(
+                        sel_tracks,
+                        label=label,
+                        username=user.username if user else "local",
+                        auto_dj=auto_dj,
+                    )
+
+                    resp_obj: Dict[str, Any] = {
+                        "ok": True,
+                        "staged": staged,
+                        "webhook_triggered": False,
+                        "webhook_ok": False,
+                        "webhook_message": "",
+                        "speaker_name": "",
+                    }
+                    sp_id = body.get("speaker_id")
+                    if sp_id not in (None, "", 0, "0"):
+                        sp = get_alexa_speaker(conn, int(sp_id))
+                        if not sp:
+                            resp_obj["webhook_message"] = "Enceinte introuvable."
+                        else:
+                            ok_wh, st_wh, msg_wh = alexa.trigger_speaker_webhook(sp)
+                            resp_obj["webhook_triggered"] = True
+                            resp_obj["webhook_ok"] = ok_wh
+                            resp_obj["webhook_status"] = st_wh
+                            resp_obj["webhook_message"] = msg_wh
+                            resp_obj["speaker_name"] = sp["name"]
+                            print(f"[ALEXA] Webhook '{sp['name']}' -> ok={ok_wh} ({msg_wh})", flush=True)
+                    self._send_json(200, resp_obj)
+                    return
+
+                if path == "/api/alexa/speakers":
+                    target_name = (os.environ.get("SMARTPL_ALEXA_USER") or "Pat").strip().lower()
+                    can_ctrl = (
+                        (user is None)
+                        or (user.role == "admin")
+                        or (user.username.strip().lower() == target_name)
+                    )
+                    if not can_ctrl:
+                        self._send_json(403, {"error": "Accès réservé au propriétaire Alexa / administrateur."})
+                        return
+                    sp_name = str(body.get("name") or "").strip()
+                    sp_url = str(body.get("webhook_url") or "").strip()
+                    sp_method = str(body.get("method") or "GET").strip().upper()
+                    sp_body = str(body.get("body_json") or "").strip()
+                    sp_id_raw = body.get("id")
+                    if not sp_name or not sp_url:
+                        self._send_json(400, {"error": "Nom et URL de webhook requis."})
+                        return
+                    if not (sp_url.lower().startswith("http://") or sp_url.lower().startswith("https://")):
+                        self._send_json(400, {"error": "L'URL doit commencer par http:// ou https://."})
+                        return
+                    sp = save_alexa_speaker(
+                        conn,
+                        name=sp_name,
+                        webhook_url=sp_url,
+                        method=sp_method,
+                        body_json=sp_body,
+                        speaker_id=int(sp_id_raw) if sp_id_raw not in (None, "") else None,
+                    )
+                    self._send_json(200, {"speaker": sp, "speakers": list_alexa_speakers(conn)})
+                    return
+
+                m_sp_test = re.match(r"^/api/alexa/speakers/(\d+)/test$", path)
+                if m_sp_test:
+                    target_name = (os.environ.get("SMARTPL_ALEXA_USER") or "Pat").strip().lower()
+                    can_ctrl = (
+                        (user is None)
+                        or (user.role == "admin")
+                        or (user.username.strip().lower() == target_name)
+                    )
+                    if not can_ctrl:
+                        self._send_json(403, {"error": "Accès réservé au propriétaire Alexa / administrateur."})
+                        return
+                    sp = get_alexa_speaker(conn, int(m_sp_test.group(1)))
+                    if not sp:
+                        self._send_json(404, {"error": "Enceinte introuvable."})
+                        return
+                    ok_wh, st_wh, msg_wh = alexa.trigger_speaker_webhook(sp)
+                    self._send_json(200, {"ok": ok_wh, "status": st_wh, "message": msg_wh, "speaker": sp["name"]})
+                    return
+
                 if path == "/api/quiz/start":
                     src = str(body.get("source") or "all").strip().lower()
                     room_id = str(body.get("room_id") or "").strip()
@@ -4084,6 +4262,24 @@ def create_server(
                         return
                     delete_recommendation(conn, rid)
                     self._send_json(200, {"deleted": rid})
+                    return
+
+                m_sp_del = re.match(r"^/api/alexa/speakers/(\d+)$", parsed.path)
+                if m_sp_del:
+                    target_name = (os.environ.get("SMARTPL_ALEXA_USER") or "Pat").strip().lower()
+                    can_ctrl = (
+                        (user is None)
+                        or (user.role == "admin")
+                        or (user.username.strip().lower() == target_name)
+                    )
+                    if not can_ctrl:
+                        self._send_json(403, {"error": "Accès réservé au propriétaire Alexa / administrateur."})
+                        return
+                    deleted = delete_alexa_speaker(conn, int(m_sp_del.group(1)))
+                    if not deleted:
+                        self._send_json(404, {"error": "Enceinte introuvable."})
+                        return
+                    self._send_json(200, {"deleted": int(m_sp_del.group(1)), "speakers": list_alexa_speakers(conn)})
                     return
 
                 m_sh_del = re.match(r"^/api/shares/([A-Za-z0-9]{4,32})$", parsed.path)
