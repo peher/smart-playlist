@@ -891,6 +891,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
               <th style="width:68px"></th>
               <th class="sortable" data-sort="artist">Artiste</th>
               <th class="sortable" data-sort="title">Titre</th>
+              <th style="width:28px"></th>
               <th class="sortable" data-sort="album">Album</th>
               <th class="sortable" data-sort="genre">Genre</th>
               <th class="sortable num" data-sort="year">Année</th>
@@ -1295,6 +1296,19 @@ function goHome() {
 const trackDlUrl = t => `/api/download/track?path=${encodeURIComponent(t.path)}`;
 const albumDlUrl = (artist, album) => `/api/download/album?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`;
 const trackDlBtn = t => `<a class="btn sm play-btn" href="${trackDlUrl(t)}" download title="Télécharger ce MP3" onclick="event.stopPropagation()">↓</a>`;
+function trackFavBtn(t) {
+  if (!STATE.user || !t || !t.path) return '';
+  const on = STATE.starredSet.has(t.path);
+  return `<button class="heart-btn ${on ? 'on' : ''}" data-fav-path="${esc(t.path)}" onclick="event.stopPropagation();toggleStar('track', this.dataset.favPath, this)" title="${on ? 'Retirer des favoris' : 'Ajouter aux favoris'}">♥</button>`;
+}
+function syncTrackFavButtons(path, isOn) {
+  $$('.heart-btn[data-fav-path]').forEach(b => {
+    if (b.dataset.favPath === path) {
+      b.classList.toggle('on', !!isOn);
+      b.title = isOn ? 'Retirer des favoris' : 'Ajouter aux favoris';
+    }
+  });
+}
 const fmtDur = sec => {
   const s = Math.max(0, Math.round(sec || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -1510,6 +1524,7 @@ function renderQueueModal() {
     <td class="num">${i + 1}</td>
     <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
+    <td>${trackFavBtn(t)}</td>
     <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
@@ -1534,7 +1549,7 @@ function renderQueueModal() {
     </div>
     ${STATE.queue.length ? `<div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px">Glissez-déposez les lignes (⠿) ou utilisez ↑/↓ pour réordonner la file.</div>
     <div class="scroll-x"><table>
-      <thead><tr><th></th><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th><th></th></tr></thead>
+      <thead><tr><th></th><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th></th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th><th></th></tr></thead>
       <tbody id="qTbody">${rows}</tbody>
     </table></div>` : '<div style="color:var(--muted);padding:20px;text-align:center">La file de lecture est vide.</div>'}
   `;
@@ -2216,12 +2231,14 @@ $('#plFavBtn').addEventListener('click', async () => {
     if (on) {
       await api(`/api/star?item_type=track&item_key=${encodeURIComponent(cur.path)}`, { method: 'DELETE' });
       STATE.starredSet.delete(cur.path);
+      syncTrackFavButtons(cur.path, false);
     } else {
       await api('/api/star', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ item_type: 'track', item_key: cur.path }),
       });
       STATE.starredSet.add(cur.path);
+      syncTrackFavButtons(cur.path, true);
     }
     updatePlayerFavBtn();
   } catch (e) { toast(e.message, true); }
@@ -2555,6 +2572,7 @@ async function openSimilarModal(path) {
       <td class="num">${i+1}</td>
       <td><b>${artistLink(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
+      <td>${trackFavBtn(t)}</td>
       <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td>${esc(t.genre || '-')}</td>
       <td class="num">${t.bpm || '-'}</td>
@@ -2574,7 +2592,7 @@ async function openSimilarModal(path) {
         ${albumLink(s.artist, s.album)} (${s.year||'-'}) • ${esc(s.genre||'-')} • ${s.bpm} BPM • Énergie ${s.energy} • ${s.key_name||'-'} ${s.camelot?`(${s.camelot})`:''}
       </div>
       ${data.note ? `<div style="color:var(--amber)">${esc(data.note)}</div>` : `
-      <div class="scroll-x"><table><thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Proximité</th></tr></thead><tbody>${rows}</tbody></table></div>`}
+      <div class="scroll-x"><table><thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th></th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Proximité</th></tr></thead><tbody>${rows}</tbody></table></div>`}
     `;
     highlightPlayingRows();
   } catch (e) {
@@ -2722,6 +2740,7 @@ async function loadTracks() {
       </span></td>
       <td><b>${artistLink(t.artist)}</b></td>
       <td>${star}${esc(t.title)}</td>
+      <td>${trackFavBtn(t)}</td>
       <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td>${esc(t.genre || '-')}</td>
       <td class="num">${t.year || '-'}</td>
@@ -2731,7 +2750,7 @@ async function loadTracks() {
       <td class="num">${fmtDur(t.duration)}</td>
       <td>${t.analyzed ? `<button class="btn sm" onclick="openSimilarModal(STATE.exTracks[${i}].path)" title="Afficher les morceaux acoustiquement les plus proches">Similaires</button>` : ''}</td>
     </tr>`;
-  }).join('') || '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
+  }).join('') || '<tr><td colspan="12" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
   highlightPlayingRows();
 
   $('#exCount').textContent = `${data.total.toLocaleString('fr-FR')} titre(s) trouvé(s)`;
@@ -2828,6 +2847,7 @@ async function selectPlaylist(id) {
     <td class="num">${i+1}</td>
     <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
+    <td>${trackFavBtn(t)}</td>
     <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td>${esc(t.genre || '-')}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
@@ -2878,7 +2898,7 @@ async function selectPlaylist(id) {
       ${d.top_genres.map(g => `<span class="pill">${esc(g.genre)} : ${g.count}</span>`).join('')}
     </div>
     <div class="scroll-x"><table>
-      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th>${showRemove ? '<th></th>' : ''}</tr></thead>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th></th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th>${showRemove ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   `;
@@ -3035,6 +3055,7 @@ function renderGeneratedResult(res) {
     <td class="num">${i+1}</td>
     <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
+    <td>${trackFavBtn(t)}</td>
     <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td>${esc(t.genre || '-')}</td>
     <td class="num">${t.bpm || '-'}</td>
@@ -3057,7 +3078,7 @@ function renderGeneratedResult(res) {
     </div>
     <div style="margin-bottom:12px">${renderFlowChart(res.tracks)}</div>
     <div class="scroll-x"><table>
-      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
+      <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th></th><th>Album</th><th>Genre</th><th class="num">BPM</th><th>Tonalité</th><th class="num">Énerg</th><th class="num">Durée</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   `;
@@ -3716,7 +3737,7 @@ async function openAlbumDetail(artist, album) {
     </span></td>
     <td class="num">${t.track_num || (i + 1)}</td>
     <td>${esc(t.title)} ${(t.playlists && t.playlists.length) ? `<span class="pl-star" title="Dans : ${esc(t.playlists.join(', '))}">★</span>` : ''}</td>
-    <td>${STATE.user ? `<button class="heart-btn ${t.starred ? 'on' : ''}" onclick="toggleStar('track', STATE.libDetailTracks[${i}].path, this)" title="Favori">♥</button>` : ''}</td>
+    <td>${trackFavBtn(t)}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td>${t.analyzed && t.key_name ? `<span class="badge ${t.key_mode === 'major' ? 'maj' : 'min'}">${esc(t.key_name)} (${esc(t.camelot)})</span>` : '-'}</td>
     <td class="num">${t.analyzed ? t.energy.toFixed(2) : '-'}</td>
@@ -3804,7 +3825,7 @@ async function toggleStar(itemType, itemKey, btnEl, isTextBtn = false) {
   try {
     if (isOn) {
       await api(`/api/star?item_type=${encodeURIComponent(itemType)}&item_key=${encodeURIComponent(itemKey)}`, { method: 'DELETE' });
-      if (itemType === 'track') { STATE.starredSet.delete(itemKey); updatePlayerFavBtn(); }
+      if (itemType === 'track') { STATE.starredSet.delete(itemKey); updatePlayerFavBtn(); syncTrackFavButtons(itemKey, false); }
       if (isTextBtn) btnEl.textContent = '♡ Ajouter aux favoris';
       else btnEl.classList.remove('on');
     } else {
@@ -3812,7 +3833,7 @@ async function toggleStar(itemType, itemKey, btnEl, isTextBtn = false) {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ item_type: itemType, item_key: itemKey }),
       });
-      if (itemType === 'track') { STATE.starredSet.add(itemKey); updatePlayerFavBtn(); }
+      if (itemType === 'track') { STATE.starredSet.add(itemKey); updatePlayerFavBtn(); syncTrackFavButtons(itemKey, true); }
       if (isTextBtn) btnEl.textContent = itemType === 'artist' ? '♥ Artiste favori' : '♥ Dans mes favoris';
       else btnEl.classList.add('on');
     }
@@ -3827,6 +3848,8 @@ async function loadLibraryStarred() {
     return;
   }
   const data = await api('/api/starred');
+  STATE.starredSet = new Set(data.track_paths || []);
+  updatePlayerFavBtn();
   STATE.libDetailTracks = data.tracks || [];
   let html = '';
   if (data.albums && data.albums.length) {
@@ -3844,7 +3867,7 @@ async function loadLibraryStarred() {
       <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
       <td class="num">${fmtDur(t.duration)}</td>
-      <td><button class="heart-btn on" onclick="toggleStar('track', STATE.libDetailTracks[${i}].path, this)">♥</button></td>
+      <td>${trackFavBtn(t)}</td>
     </tr>`).join('');
     html += `<div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 10px 0">
       <h3 style="margin:0">Titres favoris (${data.tracks.length})</h3>
@@ -3873,6 +3896,7 @@ async function loadLibraryRecent() {
     </span></td>
     <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
+    <td>${trackFavBtn(t)}</td>
     <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
@@ -3883,7 +3907,7 @@ async function loadLibraryRecent() {
       <h3 style="margin:0">Écoutés récemment (${STATE.libDetailTracks.length})</h3>
       <button class="btn sm primary" onclick="playQueue(STATE.libDetailTracks, 0)">▶ Réécouter</button>
     </div>
-    <div class="scroll-x"><table><thead><tr><th></th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th><th>Écouté le</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <div class="scroll-x"><table><thead><tr><th></th><th>Artiste</th><th>Titre</th><th></th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th><th>Écouté le</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   highlightPlayingRows();
 }
 
@@ -5229,6 +5253,7 @@ function _renderRoomQueueList() {
         <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.title)}</div>
         <div style="font-size:0.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${artistLink(t.artist)}${t.album ? ' — ' + albumLink(t.artist, t.album) : ''}${t.added_by ? ` • par ${esc(t.added_by)}` : ''}</div>
       </div>
+      ${trackFavBtn(t)}
       <span style="font-size:0.74rem;color:var(--muted)">${fmtDur(t.duration)}</span>
       ${perms.can_control ? `
         <button class="btn sm" ${i === 0 ? 'disabled' : ''} onclick="_pushRoomQueue('move', { index: ${i}, to_index: ${i - 1} })" title="Monter">↑</button>
@@ -5999,6 +6024,7 @@ async function loadLibraryBlend(otherUserId = null) {
       <td class="num">${i + 1}</td>
       <td><b>${artistLink(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
+      <td>${trackFavBtn(t)}</td>
       <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
       <td class="num">${t.bpm || '-'}</td>
       <td class="num">${fmtDur(t.duration)}</td>
@@ -6041,7 +6067,7 @@ async function loadLibraryBlend(otherUserId = null) {
       </div>
       <h3 style="margin:6px 0 10px 0">Mix Duo (${d.blend_tracks.length} titres enchaînés)</h3>
       <div class="scroll-x"><table>
-        <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th></tr></thead>
+        <thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th></th><th>Album</th><th class="num">BPM</th><th class="num">Durée</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
     `;
