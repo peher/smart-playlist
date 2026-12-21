@@ -1084,6 +1084,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     <button class="btn sm" id="plGemBtn" title="Épingler ce morceau sur le Mur des pépites">📌</button>
     <button class="btn sm" id="plAddPlBtn" title="Ajouter ce morceau à une playlist">+PL</button>
     <a class="btn sm" id="plDlBtn" download title="Télécharger ce morceau (MP3)" style="display:none">↓</a>
+    <button class="btn sm" id="plShareBtn" title="Partager ce morceau (lien direct ou lien invité)" style="display:none">🔗</button>
     <button class="btn sm" id="plBroadcastBtn" title="Diffuser mon écoute en direct (les autres peuvent rejoindre sans modifier)">📡</button>
     <button class="btn sm" id="plAlexaBtn" title="Diffuser vers vos enceintes Amazon Echo (Alexa)" style="display:none">🔊 Alexa</button>
     <button class="btn sm" id="plLyricsBtn" title="Afficher les paroles">🎤</button>
@@ -1180,6 +1181,9 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 </div>
 <div class="modal-bg" id="sharesModalBg">
   <div class="modal" id="sharesModal" style="max-width:740px"></div>
+</div>
+<div class="modal-bg" id="trackShareModalBg" style="z-index:260">
+  <div class="modal" id="trackShareModal" style="max-width:540px"></div>
 </div>
 <div class="modal-bg" id="gemModalBg">
   <div class="modal" id="gemModal" style="max-width:460px"></div>
@@ -1296,6 +1300,11 @@ function goHome() {
 const trackDlUrl = t => `/api/download/track?path=${encodeURIComponent(t.path)}`;
 const albumDlUrl = (artist, album) => `/api/download/album?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`;
 const trackDlBtn = t => `<a class="btn sm play-btn" href="${trackDlUrl(t)}" download title="Télécharger ce MP3" onclick="event.stopPropagation()">↓</a>`;
+const trackShareHash = t => `#track/${encodeURIComponent(t.artist || 'Artiste inconnu')}/${encodeURIComponent(t.album || 'Album inconnu')}/${encodeURIComponent(t.path)}`;
+function trackShareBtn(t) {
+  if (!t || !t.path) return '';
+  return `<button class="btn sm play-btn" data-sh-path="${esc(t.path)}" data-sh-artist="${esc(t.artist || '')}" data-sh-album="${esc(t.album || '')}" data-sh-title="${esc(t.title || '')}" onclick="event.stopPropagation();openTrackShareModal({path:this.dataset.shPath,artist:this.dataset.shArtist,album:this.dataset.shAlbum,title:this.dataset.shTitle})" title="Partager ce morceau">🔗</button>`;
+}
 function trackFavBtn(t) {
   if (!STATE.user || !t || !t.path) return '';
   const on = STATE.starredSet.has(t.path);
@@ -1529,6 +1538,7 @@ function renderQueueModal() {
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
     <td style="white-space:nowrap">
+      ${trackShareBtn(t)}
       <button class="btn sm" ${i === 0 ? 'disabled' : ''} onclick="moveInQueue(${i}, ${i - 1})" title="Monter">↑</button>
       <button class="btn sm" ${i === STATE.queue.length - 1 ? 'disabled' : ''} onclick="moveInQueue(${i}, ${i + 1})" title="Descendre">↓</button>
       <button class="btn sm danger" onclick="removeFromQueue(${i})" title="Retirer">✕</button>
@@ -1780,6 +1790,8 @@ function _applyTrackUi(t) {
   updateMediaSession(t);
   const plDlBtn = $('#plDlBtn');
   if (plDlBtn) { plDlBtn.href = trackDlUrl(t); plDlBtn.style.display = ''; }
+  const plShareBtn = $('#plShareBtn');
+  if (plShareBtn) plShareBtn.style.display = '';
 
   fetch('/api/play', {
     method: 'POST',
@@ -2247,6 +2259,10 @@ $('#plAddPlBtn').addEventListener('click', () => {
   const cur = STATE.queue[STATE.queueIdx];
   if (cur) openAddToPlaylistModal([cur], `${cur.artist} — ${cur.title}`);
 });
+$('#plShareBtn').addEventListener('click', () => {
+  const cur = STATE.queue[STATE.queueIdx];
+  if (cur) openTrackShareModal(cur);
+});
 $('#plSimNowBtn').addEventListener('click', () => {
   const cur = STATE.queue[STATE.queueIdx];
   if (cur) openSimilarModal(cur.path);
@@ -2567,7 +2583,7 @@ async function openSimilarModal(path) {
       <td><span class="row-actions">
         <button class="btn sm play-btn" onclick="playQueue(STATE.simTracks, ${i+1})" title="Écouter">▶</button>
         <button class="btn sm play-btn" onclick="addToQueue(STATE.simTracks[${i+1}])" title="Ajouter à la file de lecture">+</button>
-        ${trackDlBtn(t)}
+        ${trackDlBtn(t)}${trackShareBtn(t)}
       </span></td>
       <td class="num">${i+1}</td>
       <td><b>${artistLink(t.artist)}</b></td>
@@ -2736,7 +2752,7 @@ async function loadTracks() {
         <button class="btn sm play-btn" onclick="playNext(STATE.exTracks[${i}])" title="Lire ensuite">⤵</button>
         <button class="btn sm play-btn" onclick="addToQueue(STATE.exTracks[${i}])" title="Ajouter à la file de lecture">+</button>
         <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.exTracks[${i}]], STATE.exTracks[${i}].artist + ' — ' + STATE.exTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
-        ${trackDlBtn(t)}
+        ${trackDlBtn(t)}${trackShareBtn(t)}
       </span></td>
       <td><b>${artistLink(t.artist)}</b></td>
       <td>${star}${esc(t.title)}</td>
@@ -2842,7 +2858,7 @@ async function selectPlaylist(id) {
       <button class="btn sm play-btn" onclick="playQueue(STATE.plDetailTracks, ${i})" title="Écouter à partir de cette piste">▶</button>
       <button class="btn sm play-btn" onclick="playNext(STATE.plDetailTracks[${i}])" title="Lire ensuite">⤵</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.plDetailTracks[${i}])" title="Ajouter à la file de lecture">+</button>
-      ${trackDlBtn(t)}
+      ${trackDlBtn(t)}${trackShareBtn(t)}
     </span></td>
     <td class="num">${i+1}</td>
     <td><b>${artistLink(t.artist)}</b></td>
@@ -3050,7 +3066,7 @@ function renderGeneratedResult(res) {
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.lastGenerated.tracks, ${i})" title="Écouter">▶</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.lastGenerated.tracks[${i}])" title="Ajouter à la file de lecture">+</button>
-      ${trackDlBtn(t)}
+      ${trackDlBtn(t)}${trackShareBtn(t)}
     </span></td>
     <td class="num">${i+1}</td>
     <td><b>${artistLink(t.artist)}</b></td>
@@ -3733,7 +3749,7 @@ async function openAlbumDetail(artist, album) {
       <button class="btn sm play-btn" onclick="playNext(STATE.libDetailTracks[${i}])" title="Lire ensuite">⤵</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])" title="Ajouter à la file">+</button>
       <button class="btn sm play-btn" onclick="openAddToPlaylistModal([STATE.libDetailTracks[${i}]], STATE.libDetailTracks[${i}].artist + ' — ' + STATE.libDetailTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
-      ${trackDlBtn(t)}
+      ${trackDlBtn(t)}${trackShareBtn(t)}
     </span></td>
     <td class="num">${t.track_num || (i + 1)}</td>
     <td>${esc(t.title)} ${(t.playlists && t.playlists.length) ? `<span class="pl-star" title="Dans : ${esc(t.playlists.join(', '))}">★</span>` : ''}</td>
@@ -3860,7 +3876,7 @@ async function loadLibraryStarred() {
       <td><span class="row-actions">
         <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})">▶</button>
         <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])">+</button>
-        ${trackDlBtn(t)}
+        ${trackDlBtn(t)}${trackShareBtn(t)}
       </span></td>
       <td><b>${artistLink(t.artist)}</b></td>
       <td>${esc(t.title)}</td>
@@ -3892,7 +3908,7 @@ async function loadLibraryRecent() {
     <td><span class="row-actions">
       <button class="btn sm play-btn" onclick="playQueue(STATE.libDetailTracks, ${i})">▶</button>
       <button class="btn sm play-btn" onclick="addToQueue(STATE.libDetailTracks[${i}])">+</button>
-      ${trackDlBtn(t)}
+      ${trackDlBtn(t)}${trackShareBtn(t)}
     </span></td>
     <td><b>${artistLink(t.artist)}</b></td>
     <td>${esc(t.title)}</td>
@@ -4141,7 +4157,7 @@ async function runGlobalSearch(q) {
           <button class="btn sm play-btn" onclick="event.stopPropagation();playNext(STATE.gsTracks[${i}])" title="Lire ensuite">⤵</button>
           <button class="btn sm play-btn" onclick="event.stopPropagation();addToQueue(STATE.gsTracks[${i}])" title="Ajouter à la file">+</button>
           <button class="btn sm play-btn" onclick="event.stopPropagation();openAddToPlaylistModal([STATE.gsTracks[${i}]], STATE.gsTracks[${i}].artist + ' — ' + STATE.gsTracks[${i}].title)" title="Ajouter à une playlist">+PL</button>
-          ${trackDlBtn(t)}
+          ${trackDlBtn(t)}${trackShareBtn(t)}
         </div>`).join('');
     }
     drop.innerHTML = html || '<div style="padding:12px;text-align:center;color:var(--muted);font-size:0.84rem">Aucun résultat</div>';
@@ -4206,6 +4222,21 @@ function applyHashRoute() {
   const h = (window.location.hash || '').replace(/^#/, '');
   if (!h) return false;
   const parts = h.split('/');
+  if (parts[0] === 'track' && parts.length >= 4) {
+    const artist = decodeURIComponent(parts[1]);
+    const album = decodeURIComponent(parts[2]);
+    const trackPath = decodeURIComponent(parts.slice(3).join('/'));
+    activateTab('library');
+    openAlbumDetail(artist, album).then(() => {
+      const idx = (STATE.libDetailTracks || []).findIndex(x => x.path === trackPath);
+      if (idx >= 0) {
+        playQueue(STATE.libDetailTracks, idx);
+        const row = $$('#libDetail tr[data-path]').find(r => r.dataset.path === trackPath);
+        if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }).catch(() => openLibraryView('albums'));
+    return true;
+  }
   if (parts[0] === 'album' && parts.length >= 3) {
     const artist = decodeURIComponent(parts[1]);
     const album = decodeURIComponent(parts.slice(2).join('/'));
@@ -4289,7 +4320,7 @@ async function loadLibraryStats(period = 'all') {
       <td><span class="row-actions">
         <button class="btn sm play-btn" onclick="playQueue(STATE.statsTopTracks, ${i})" title="Écouter">▶</button>
         <button class="btn sm play-btn" onclick="playNext(STATE.statsTopTracks[${i}])" title="Lire ensuite">⤵</button>
-        ${trackDlBtn(t)}
+        ${trackDlBtn(t)}${trackShareBtn(t)}
       </span></td>
       <td class="num">${i + 1}</td>
       <td><b>${artistLink(t.artist)}</b></td>
@@ -5254,6 +5285,7 @@ function _renderRoomQueueList() {
         <div style="font-size:0.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${artistLink(t.artist)}${t.album ? ' — ' + albumLink(t.artist, t.album) : ''}${t.added_by ? ` • par ${esc(t.added_by)}` : ''}</div>
       </div>
       ${trackFavBtn(t)}
+      ${trackShareBtn(t)}
       <span style="font-size:0.74rem;color:var(--muted)">${fmtDur(t.duration)}</span>
       ${perms.can_control ? `
         <button class="btn sm" ${i === 0 ? 'disabled' : ''} onclick="_pushRoomQueue('move', { index: ${i}, to_index: ${i - 1} })" title="Monter">↑</button>
@@ -6019,7 +6051,7 @@ async function loadLibraryBlend(otherUserId = null) {
       <td><span class="row-actions">
         <button class="btn sm play-btn" onclick="playQueue(STATE.blendData.blend_tracks, ${i})">▶</button>
         <button class="btn sm play-btn" onclick="playNext(STATE.blendData.blend_tracks[${i}])">⤵</button>
-        ${trackDlBtn(t)}
+        ${trackDlBtn(t)}${trackShareBtn(t)}
       </span></td>
       <td class="num">${i + 1}</td>
       <td><b>${artistLink(t.artist)}</b></td>
@@ -6198,6 +6230,98 @@ async function deleteGem(id) {
 }
 
 // --- 8. Guest Share Links (Expiring & Revocable) ---
+function openTrackShareModal(t) {
+  if (!t || !t.path) return;
+  const label = `${t.artist || 'Artiste inconnu'} — ${t.title || 'Sans titre'}`;
+  const hash = trackShareHash(t);
+  const directUrl = `${window.location.origin}/${hash}`;
+  const covUrl = `/api/cover?path=${encodeURIComponent(t.path)}&size=120`;
+  $('#trackShareModalBg').classList.add('open');
+  $('#trackShareModal').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px">
+      <div style="display:flex;gap:12px;align-items:center;min-width:0">
+        <div style="width:52px;height:52px;border-radius:8px;overflow:hidden;background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--muted);font-size:1.3rem">
+          <img src="${covUrl}" alt="" style="width:100%;height:100%;object-fit:cover" onerror="this.parentElement.textContent='♪'">
+        </div>
+        <div style="min-width:0">
+          <h2 style="margin:0;font-size:1.08rem">🔗 Partager ce morceau</h2>
+          <div style="font-size:0.86rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(label)}</div>
+          ${t.album ? `<div style="font-size:0.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.album)}</div>` : ''}
+        </div>
+      </div>
+      <button class="btn sm" onclick="$('#trackShareModalBg').classList.remove('open')">Fermer</button>
+    </div>
+
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px">
+      <div style="font-weight:600;margin-bottom:4px">🌐 Lien invité (sans compte)</div>
+      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:10px">Permet à n'importe qui d'écouter uniquement ce morceau dans le navigateur, sans compte zikPR.</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select id="tsExpDays" style="width:auto">
+          <option value="1">Expire dans 24 h</option>
+          <option value="7" selected>Expire dans 7 jours</option>
+          <option value="30">Expire dans 30 jours</option>
+          <option value="0">Sans expiration</option>
+        </select>
+        <button class="btn sm primary" id="tsCreateGuestBtn">🌐 Créer &amp; copier le lien invité</button>
+      </div>
+      <div id="tsGuestOut" style="display:none;margin-top:10px">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input type="text" id="tsGuestUrl" readonly style="flex:1;min-width:180px">
+          <button class="btn sm" id="tsCopyGuestBtn">📋 Copier</button>
+          <a class="btn sm" id="tsOpenGuestLink" target="_blank">Ouvrir</a>
+        </div>
+      </div>
+    </div>
+
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px">
+      <div style="font-weight:600;margin-bottom:4px">🔗 Lien direct (membres zikPR)</div>
+      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:8px">Ouvre directement ce morceau dans zikPR (nécessite un compte connecté).</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <input type="text" id="tsDirectUrl" readonly value="${esc(directUrl)}" style="flex:1;min-width:180px">
+        <button class="btn sm" id="tsCopyDirectBtn">🔗 Copier</button>
+      </div>
+    </div>
+  `;
+
+  $('#tsCopyDirectBtn').addEventListener('click', () => copyShareLink(hash, label));
+  $('#tsDirectUrl').addEventListener('focus', ev => ev.target.select());
+  $('#tsCreateGuestBtn').addEventListener('click', async () => {
+    const btn = $('#tsCreateGuestBtn');
+    const days = Math.max(0, Number($('#tsExpDays').value) || 0);
+    btn.disabled = true;
+    try {
+      const res = await api('/api/shares', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ item_type: 'track', item_key: t.path, title: label, expires_days: days }),
+      });
+      const url = `${window.location.origin}/s/${res.share.token}`;
+      $('#tsGuestUrl').value = url;
+      $('#tsOpenGuestLink').href = `/s/${res.share.token}`;
+      $('#tsGuestOut').style.display = '';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => toast('🌐 Lien invité copié dans le presse-papiers !')).catch(() => {});
+      } else {
+        toast('🌐 Lien invité créé !');
+      }
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#tsCopyGuestBtn').addEventListener('click', () => {
+    const url = $('#tsGuestUrl').value;
+    if (!url) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => toast('🔗 Lien invité copié !')).catch(() => prompt('Copiez ce lien invité :', url));
+    } else {
+      prompt('Copiez ce lien invité :', url);
+    }
+  });
+  $('#tsGuestUrl').addEventListener('focus', ev => ev.target.select());
+}
+$('#trackShareModalBg').addEventListener('click', ev => { if (ev.target === $('#trackShareModalBg')) $('#trackShareModalBg').classList.remove('open'); });
+
 async function createGuestShare(itemType, itemKey, title) {
   const daysRaw = prompt(`Créer un lien de partage invité pour « ${title} ».\nDurée de validité en jours (0 = illimité) :`, '7');
   if (daysRaw === null) return;
@@ -6235,13 +6359,13 @@ async function openSharesModal() {
           <button class="btn sm danger" onclick="revokeGuestShare('${esc(s.token)}')">Révoquer</button>
         </td>
       </tr>`;
-    }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:20px">Aucun lien invité actif. Utilisez le bouton « 🌐 Invité » sur un album ou une playlist.</td></tr>';
+    }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:20px">Aucun lien invité actif. Utilisez le bouton « 🌐 Invité » ou « 🔗 » sur un morceau, un album ou une playlist.</td></tr>';
     $('#sharesModal').innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
         <h2 style="margin:0">🔗 Liens de partage invités (${list.length})</h2>
         <button class="btn sm" onclick="$('#sharesModalBg').classList.remove('open')">Fermer</button>
       </div>
-      <div style="font-size:0.82rem;color:var(--muted);margin-bottom:10px">Ces liens permettent d'écouter uniquement l'album ou la playlist partagée, sans avoir besoin de compte.</div>
+      <div style="font-size:0.82rem;color:var(--muted);margin-bottom:10px">Ces liens permettent d'écouter uniquement le morceau, l'album ou la playlist partagée, sans avoir besoin de compte.</div>
       <div class="scroll-x"><table><thead><tr><th>Contenu</th><th class="num">Vues</th><th>Expiration</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div>
     `;
   } catch (e) {
