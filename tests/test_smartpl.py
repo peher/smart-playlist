@@ -1320,7 +1320,7 @@ def main() -> None:
             r_i18n = urllib.request.urlopen(f"{burl}/i18n.js")
             assert r_i18n.status == 200
             i18n_body = r_i18n.read().decode("utf-8")
-            for code in ("fr-FR", "en-US", "es-ES", "de-DE"):
+            for code in ("fr-FR", "en-US", "es-ES", "de-DE", "fil-PH"):
                 assert code in i18n_body, f"Missing locale {code} in /i18n.js"
             index_html = urllib.request.urlopen(f"{burl}/").read().decode("utf-8")
             assert '<script src="/i18n.js"></script>' in index_html
@@ -1333,7 +1333,7 @@ def main() -> None:
                 method="POST",
             )).read().decode("utf-8"))["share"]
             guest_html = urllib.request.urlopen(f"{burl}/s/{sh_tr['token']}").read().decode("utf-8")
-            for code in ("fr-FR", "en-US", "es-ES", "de-DE", "setGuestLang"):
+            for code in ("fr-FR", "en-US", "es-ES", "de-DE", "fil-PH", "setGuestLang"):
                 assert code in guest_html, f"Missing {code} in guest share page"
 
             # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)

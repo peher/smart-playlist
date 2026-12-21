@@ -484,7 +484,7 @@ def resolve_share_tracks(
 
 
 def render_guest_share_html(token: str) -> bytes:
-    """Standalone zero-dependency multilingual (FR/EN/ES/DE) guest player page for `/s/<token>`."""
+    """Standalone zero-dependency multilingual (FR/EN/ES/DE/FIL) guest player page for `/s/<token>`."""
     safe_tok = "".join(c for c in token if c.isalnum())
     html = f"""<!doctype html>
 <html lang="fr">
@@ -529,12 +529,18 @@ const MSG = {{
   en: {{ locale:'en-US', page:'Music share', badge:'♪ zikPR • Guest share', loading:'Loading share…', sharedBy:'Shared by', track:'track', tracks:'tracks', expires:'Expires on', play:'▶ Play', clickToPlay:'Click a track to start playback', artist:'Artist', title:'Title', duration:'Duration', invalid:'Invalid or expired link.', fallback:'Share' }},
   es: {{ locale:'es-ES', page:'Compartir música', badge:'♪ zikPR • Enlace invitado', loading:'Cargando enlace…', sharedBy:'Compartido por', track:'pista', tracks:'pistas', expires:'Caduca el', play:'▶ Escuchar', clickToPlay:'Haz clic en una pista para iniciar la reproducción', artist:'Artista', title:'Título', duration:'Duración', invalid:'Enlace inválido o caducado.', fallback:'Compartido' }},
   de: {{ locale:'de-DE', page:'Musik-Freigabe', badge:'♪ zikPR • Gast-Freigabe', loading:'Freigabe wird geladen…', sharedBy:'Geteilt von', track:'Titel', tracks:'Titel', expires:'Läuft ab am', play:'▶ Anhören', clickToPlay:'Titel anklicken, um die Wiedergabe zu starten', artist:'Künstler', title:'Titel', duration:'Dauer', invalid:'Ungültiger oder abgelaufener Link.', fallback:'Freigabe' }},
+  tl: {{ locale:'fil-PH', page:'Pagbabahagi ng musika', badge:'♪ zikPR • Link ng bisita', loading:'Naglo-load ng link…', sharedBy:'Ibinahagi ni', track:'kanta', tracks:'kanta', expires:'Mag-e-expire sa', play:'▶ Patugtugin', clickToPlay:'Mag-click ng kanta upang patugtugin', artist:'Artista', title:'Pamagat', duration:'Tagal', invalid:'Hindi wasto o nag-expire na link.', fallback:'Ibinahagi' }},
 }};
+function normLang(raw) {{
+  const b = String(raw || '').toLowerCase().trim().split(/[-_]/)[0];
+  if (b === 'fil' || b === 'tl') return 'tl';
+  return MSG[b] ? b : '';
+}}
 function detectLang() {{
-  try {{ const q = new URLSearchParams(location.search).get('lang'); if (q && MSG[q.toLowerCase()]) return q.toLowerCase(); }} catch {{}}
-  try {{ const s = localStorage.getItem('smartpl_lang'); if (s && MSG[s]) return s; }} catch {{}}
+  try {{ const q = normLang(new URLSearchParams(location.search).get('lang')); if (q) return q; }} catch {{}}
+  try {{ const s = normLang(localStorage.getItem('smartpl_lang')); if (s) return s; }} catch {{}}
   const navs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'fr'];
-  for (const l of navs) {{ const c = String(l || '').toLowerCase().slice(0, 2); if (MSG[c]) return c; }}
+  for (const l of navs) {{ const c = normLang(l); if (c) return c; }}
   return 'fr';
 }}
 let LANG = detectLang();
@@ -588,6 +594,7 @@ function renderShare() {{
         <option value="en" ${{LANG==='en'?'selected':''}}>🇬🇧 EN</option>
         <option value="es" ${{LANG==='es'?'selected':''}}>🇪🇸 ES</option>
         <option value="de" ${{LANG==='de'?'selected':''}}>🇩🇪 DE</option>
+        <option value="tl" ${{LANG==='tl'?'selected':''}}>🇵🇭 FIL</option>
       </select>
     </div>
     <div class="head">
