@@ -659,12 +659,27 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   .player-bar { padding: 8px 10px; gap: 8px; }
   .player-meta { max-width: 100%; flex: 1; }
 }
+.lang-select {
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+  border-radius: 8px; padding: 4px 6px; font-size: 0.78rem; font-weight: 600;
+  cursor: pointer; width: auto; min-width: 0;
+}
+.lang-select:hover { border-color: var(--accent); }
 </style>
+<script src="/i18n.js"></script>
 </head>
 <body>
 <div class="login-overlay" id="loginOverlay">
   <div class="login-card">
-    <h1><span style="color:var(--accent)">♪</span> zikPR</h1>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
+      <h1 style="margin:0"><span style="color:var(--accent)">♪</span> zikPR</h1>
+      <select class="lang-select" data-lang-select title="Changer de langue" aria-label="Changer de langue" onchange="window.I18N && I18N.setLang(this.value)">
+        <option value="fr">🇫🇷 FR</option>
+        <option value="en">🇬🇧 EN</option>
+        <option value="es">🇪🇸 ES</option>
+        <option value="de">🇩🇪 DE</option>
+      </select>
+    </div>
     <p class="sub">Connectez-vous pour accéder à votre bibliothèque musicale.</p>
     <form id="loginForm">
       <div class="login-field">
@@ -699,6 +714,12 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     <button class="np-pill" id="npPill" title="Voir qui écoute quoi en ce moment"><span class="np-dot"></span><span id="npPillTxt">En écoute</span></button>
     <button class="room-pill" id="roomsPillBtn" title="Salons d'écoute commune &amp; diffusion en direct">📻 <span id="roomsPillTxt">Salons</span><span class="room-unread" id="roomsUnread" style="display:none">0</span></button>
     <span class="pill" id="statusPill">Chargement…</span>
+    <select class="lang-select" id="headerLangSelect" data-lang-select title="Changer de langue" aria-label="Changer de langue" onchange="window.I18N && I18N.setLang(this.value)">
+      <option value="fr">🇫🇷 FR</option>
+      <option value="en">🇬🇧 EN</option>
+      <option value="es">🇪🇸 ES</option>
+      <option value="de">🇩🇪 DE</option>
+    </select>
     <div class="menu-wrap" id="menuWrap">
       <button class="btn sm" id="menuBtn" title="Menu &amp; paramètres">⚙ Menu ▾</button>
       <div class="menu-drop" id="menuDrop">
@@ -1236,6 +1257,8 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 <script>
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
+const i18nLocale = () => (window.I18N ? I18N.locale() : 'fr-FR');
+const i18nLang = () => (window.I18N ? I18N.lang : 'fr');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const encArg = s => encodeURIComponent(String(s ?? '')).replace(/'/g, '%27').replace(/"/g, '%22');
 function activateTab(tabName) {
@@ -1325,13 +1348,14 @@ const fmtDur = sec => {
 };
 const fmtSize = bytes => {
   const mb = (bytes || 0) / (1024 * 1024);
-  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} Go` : `${mb.toFixed(1)} Mo`;
+  const fr = i18nLang() === 'fr';
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} ${fr ? 'Go' : 'GB'}` : `${mb.toFixed(1)} ${fr ? 'Mo' : 'MB'}`;
 };
-const fmtMB = bytes => `${((bytes || 0) / (1024 * 1024)).toFixed(1)} Mo`;
+const fmtMB = bytes => `${((bytes || 0) / (1024 * 1024)).toFixed(1)} ${i18nLang() === 'fr' ? 'Mo' : 'MB'}`;
 
 function toast(msg, err = false) {
   const el = $('#toast');
-  el.textContent = msg;
+  el.textContent = window.I18N ? I18N.translateText(msg) : msg;
   el.className = 'toast' + (err ? ' err' : '');
   el.style.display = 'block';
   clearTimeout(el._t);
@@ -2371,13 +2395,14 @@ function renderHistogram(el, items, color = 'var(--accent)') {
 }
 
 function renderRadar(el, vals, overlay = null) {
+  const _tr = s => (window.I18N ? I18N.t(s) : s);
   const axes = [
-    ['Énergie', vals.energy || 0],
-    ['Brillance', vals.brightness || 0],
-    ['Groove', vals.groove || 0],
-    ['Acoustique', vals.acousticness || 0],
-    ['Vocal', vals.vocalness || 0],
-    ['Densité', vals.onset_norm || 0],
+    [_tr('Énergie'), vals.energy || 0],
+    [_tr('Brillance'), vals.brightness || 0],
+    [_tr('Groove'), vals.groove || 0],
+    [_tr('Acoustique'), vals.acousticness || 0],
+    [_tr('Vocal'), vals.vocalness || 0],
+    [_tr('Densité'), vals.onset_norm || 0],
   ];
   const cx = 130, cy = 120, R = 82;
   let svg = '';
@@ -2434,8 +2459,8 @@ function renderCamelot(el, camMap) {
       svg += `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="8.5" font-weight="600" fill="var(--text)" pointer-events="none">${code}</text>`;
     });
   }
-  svg += `<text x="${cx}" y="${cy-4}" text-anchor="middle" font-size="8" fill="var(--amber)">Ext: Maj</text>`;
-  svg += `<text x="${cx}" y="${cy+8}" text-anchor="middle" font-size="8" fill="var(--accent2)">Int: Min</text>`;
+  svg += `<text x="${cx}" y="${cy-4}" text-anchor="middle" font-size="8" fill="var(--amber)">${esc(window.I18N ? I18N.t('Ext: Maj') : 'Ext: Maj')}</text>`;
+  svg += `<text x="${cx}" y="${cy+8}" text-anchor="middle" font-size="8" fill="var(--accent2)">${esc(window.I18N ? I18N.t('Int: Min') : 'Int: Min')}</text>`;
   el.innerHTML = `<svg viewBox="0 0 250 240" style="width:100%;max-width:245px;height:auto">${svg}</svg>`;
 }
 
@@ -2623,7 +2648,7 @@ async function loadMeta() {
   STATE.meta = data;
   const st = data.stats;
   const pctAn = st.total ? (st.analyzed * 100 / st.total) : 0;
-  $('#statusPill').textContent = `${st.analyzed.toLocaleString('fr-FR')} / ${st.total.toLocaleString('fr-FR')} (${pctAn.toFixed(0)}%)`;
+  $('#statusPill').textContent = `${st.analyzed.toLocaleString(i18nLocale())} / ${st.total.toLocaleString(i18nLocale())} (${pctAn.toFixed(0)}%)`;
   const curG = $('#exGenre').value;
   $('#exGenre').innerHTML = '<option value="">Tous les genres</option>' + data.genres.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
   $('#exGenre').value = curG;
@@ -2638,18 +2663,18 @@ async function loadOverview() {
   const st = data.stats;
   const pctAn = st.total ? (st.analyzed * 100 / st.total) : 0;
   const pctV2 = st.total ? (st.analyzed_v2 * 100 / st.total) : 0;
-  $('#statusPill').textContent = `${st.analyzed.toLocaleString('fr-FR')} / ${st.total.toLocaleString('fr-FR')} analysés (${pctAn.toFixed(1)}%)`;
+  $('#statusPill').textContent = `${st.analyzed.toLocaleString(i18nLocale())} / ${st.total.toLocaleString(i18nLocale())} analysés (${pctAn.toFixed(1)}%)`;
 
   $('#kpiGrid').innerHTML = `
     <div class="card kpi">
       <div class="label">Titres indexés</div>
-      <div class="val">${st.total.toLocaleString('fr-FR')}</div>
-      <div class="sub">${st.artists.toLocaleString('fr-FR')} artistes • ${st.albums.toLocaleString('fr-FR')} albums</div>
+      <div class="val">${st.total.toLocaleString(i18nLocale())}</div>
+      <div class="sub">${st.artists.toLocaleString(i18nLocale())} artistes • ${st.albums.toLocaleString(i18nLocale())} albums</div>
     </div>
     <div class="card kpi">
       <div class="label">Analyse audio</div>
-      <div class="val">${st.analyzed.toLocaleString('fr-FR')}</div>
-      <div class="sub">v2 enrichi : ${st.analyzed_v2.toLocaleString('fr-FR')} (${pctV2.toFixed(1)}%)</div>
+      <div class="val">${st.analyzed.toLocaleString(i18nLocale())}</div>
+      <div class="sub">v2 enrichi : ${st.analyzed_v2.toLocaleString(i18nLocale())} (${pctV2.toFixed(1)}%)</div>
       <div class="progress-track"><div class="progress-fill" style="width:${pctAn.toFixed(1)}%"></div></div>
     </div>
     <div class="card kpi">
@@ -2709,7 +2734,7 @@ async function loadOverview() {
   // Load scatter
   const sc = await api('/api/scatter?limit=1800');
   STATE.scatterPoints = sc.points;
-  $('#scatterInfo').textContent = `${sc.sampled.toLocaleString('fr-FR')} points affichés (sur ${sc.total.toLocaleString('fr-FR')} titres analysés). Survolez pour inspecter, cliquez pour trouver les similaires.`;
+  $('#scatterInfo').textContent = `${sc.sampled.toLocaleString(i18nLocale())} points affichés (sur ${sc.total.toLocaleString(i18nLocale())} titres analysés). Survolez pour inspecter, cliquez pour trouver les similaires.`;
   drawScatter();
 }
 
@@ -2769,7 +2794,7 @@ async function loadTracks() {
   }).join('') || '<tr><td colspan="12" style="text-align:center;color:var(--muted);padding:24px">Aucun résultat</td></tr>';
   highlightPlayingRows();
 
-  $('#exCount').textContent = `${data.total.toLocaleString('fr-FR')} titre(s) trouvé(s)`;
+  $('#exCount').textContent = `${data.total.toLocaleString(i18nLocale())} titre(s) trouvé(s)`;
   $('#exPageInfo').textContent = `Page ${data.page} / ${data.pages}`;
   $('#exPrev').disabled = data.page <= 1;
   $('#exNext').disabled = data.page >= data.pages;
@@ -2820,7 +2845,7 @@ function renderPlaylistList() {
       : `${p.track_count} titres • ${fmtDur(p.total_duration)} • ${fmtMB(p.total_size)}${p.analyzed_count > 0 ? ` • ${Math.round(p.avg_bpm)} BPM • énerg ${p.avg_energy.toFixed(2)}` : ''}${ownerTxt}`;
     return `
     <div class="pl-item ${p.id === STATE.selectedPlaylistId ? 'active' : ''}" data-id="${p.id}">
-      <div class="pl-title"><span>${privBadge}${esc(p.name)}${collabTag}</span>${smartBadge}</div>
+      <div class="pl-title"><span>${privBadge}<span data-no-i18n>${esc(p.name)}</span>${collabTag}</span>${smartBadge}</div>
       <div class="pl-meta">${metaTxt}</div>
     </div>`;
   }).join('') || '<div style="color:var(--muted)">Aucune playlist</div>';
@@ -3243,7 +3268,7 @@ async function openUsersModal() {
     <td><b>${esc(u.username)}</b>${u.display_name && u.display_name !== u.username ? ` <span style="color:var(--muted)">(${esc(u.display_name)})</span>` : ''}</td>
     <td><span class="badge ${u.is_admin ? 'maj' : 'min'}">${esc(u.role)}</span></td>
     <td>${u.is_active ? 'Actif' : '<span style="color:var(--red)">Désactivé</span>'}</td>
-    <td style="font-size:0.8rem;color:var(--muted)">${u.last_login_at ? new Date(u.last_login_at * 1000).toLocaleString('fr-FR') : 'Jamais'}</td>
+    <td style="font-size:0.8rem;color:var(--muted)">${u.last_login_at ? new Date(u.last_login_at * 1000).toLocaleString(i18nLocale()) : 'Jamais'}</td>
     <td style="white-space:nowrap;display:flex;gap:4px">
       <button class="btn sm" onclick="adminResetPw(${u.id}, '${esc(u.username)}')">Mot de passe</button>
       <button class="btn sm" onclick="adminToggleRole(${u.id}, '${u.is_admin ? 'user' : 'admin'}')">${u.is_admin ? '→ user' : '→ admin'}</button>
@@ -3334,16 +3359,16 @@ function renderScanModal(st) {
 
   const isIndet = running && (st.phase === 'walk' || total === 0);
   $('#scanAdminBtn').textContent = running
-    ? (total > 0 ? `⟳ Scan ${pct}%` : `⟳ Scan (${done.toLocaleString('fr-FR')})…`)
+    ? (total > 0 ? `⟳ Scan ${pct}%` : `⟳ Scan (${done.toLocaleString(i18nLocale())})…`)
     : '⟳ Scanner';
 
   const phaseLabel = {
     idle: 'Prêt',
     walk: done > 0
-      ? `Parcours du dossier musical : ${done.toLocaleString('fr-FR')} MP3 détectés…${elapsedTxt}`
+      ? `Parcours du dossier musical : ${done.toLocaleString(i18nLocale())} MP3 détectés…${elapsedTxt}`
       : `Parcours du dossier musical…${elapsedTxt}`,
-    tags: `Lecture des tags ID3 : ${done.toLocaleString('fr-FR')} / ${total.toLocaleString('fr-FR')} (${pct}%)…${elapsedTxt}`,
-    audio: `Analyse audio : ${done.toLocaleString('fr-FR')} / ${total.toLocaleString('fr-FR')} (${pct}%)…${elapsedTxt}`,
+    tags: `Lecture des tags ID3 : ${done.toLocaleString(i18nLocale())} / ${total.toLocaleString(i18nLocale())} (${pct}%)…${elapsedTxt}`,
+    audio: `Analyse audio : ${done.toLocaleString(i18nLocale())} / ${total.toLocaleString(i18nLocale())} (${pct}%)…${elapsedTxt}`,
     done: `Dernier scan terminé${elapsedTxt}`,
     error: 'Erreur lors du scan',
   }[st.phase || 'idle'] || st.phase;
@@ -3351,14 +3376,14 @@ function renderScanModal(st) {
   const res = st.last_result;
   const resHtml = res ? `
     <div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;font-size:0.86rem">
-      <div><b>${res.on_disk.toLocaleString('fr-FR')}</b> MP3 détectés sur disque</div>
+      <div><b>${res.on_disk.toLocaleString(i18nLocale())}</b> MP3 détectés sur disque</div>
       <div style="margin-top:4px;color:var(--muted)">
         Tags ajoutés / mis à jour : <b style="color:var(--text)">${res.tagged}</b> •
         Analyses audio : <b style="color:var(--text)">${res.analyzed}</b> •
         Supprimés de la base : <b style="color:var(--text)">${res.removed}</b>
         ${res.errors ? ` • Erreurs : <b style="color:var(--red)">${res.errors}</b>` : ''}
       </div>
-      ${st.finished_at ? `<div style="margin-top:4px;font-size:0.78rem;color:var(--muted)">Terminé le ${new Date(st.finished_at * 1000).toLocaleString('fr-FR')}</div>` : ''}
+      ${st.finished_at ? `<div style="margin-top:4px;font-size:0.78rem;color:var(--muted)">Terminé le ${new Date(st.finished_at * 1000).toLocaleString(i18nLocale())}</div>` : ''}
     </div>` : '';
 
   $('#scanModal').innerHTML = `
@@ -3458,7 +3483,7 @@ async function loadPlayLogsModal(page = 1) {
   const allUsers = [...new Set([...(data.users || []), ...(data.per_user || []).map(u => u.username)])];
   const rows = (data.entries || []).map((e, i) => {
     const t = e.track;
-    const dt = new Date(e.played_at * 1000).toLocaleString('fr-FR', {
+    const dt = new Date(e.played_at * 1000).toLocaleString(i18nLocale(), {
       day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit',
     });
     const src = e.client || 'Web';
@@ -3475,7 +3500,7 @@ async function loadPlayLogsModal(page = 1) {
 
   $('#playsModal').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
-      <h2 style="margin:0">Journal des écoutes (${data.total.toLocaleString('fr-FR')})</h2>
+      <h2 style="margin:0">Journal des écoutes (${data.total.toLocaleString(i18nLocale())})</h2>
       <div style="display:flex;gap:6px">
         <button class="btn sm" onclick="loadPlayLogsModal(${data.page})">↻ Actualiser</button>
         <button class="btn sm" onclick="$('#playsModalBg').classList.remove('open')">Fermer</button>
@@ -3677,7 +3702,7 @@ async function loadLibraryAlbums(page = 1) {
   const pager = $('#libPager');
   pager.style.display = 'flex';
   pager.innerHTML = `
-    <span style="color:var(--muted);font-size:0.84rem">${data.total.toLocaleString('fr-FR')} albums — page ${data.page}/${data.pages}</span>
+    <span style="color:var(--muted);font-size:0.84rem">${data.total.toLocaleString(i18nLocale())} albums — page ${data.page}/${data.pages}</span>
     <div style="display:flex;gap:6px">
       <button class="btn sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadLibraryAlbums(${data.page - 1})">← Précédent</button>
       <button class="btn sm" ${data.page >= data.pages ? 'disabled' : ''} onclick="loadLibraryAlbums(${data.page + 1})">Suivant →</button>
@@ -3722,7 +3747,7 @@ async function loadLibraryArtists(page = 1) {
   const pager = $('#libPager');
   pager.style.display = 'flex';
   pager.innerHTML = `
-    <span style="color:var(--muted);font-size:0.84rem">${data.total.toLocaleString('fr-FR')} artistes — page ${data.page}/${data.pages}</span>
+    <span style="color:var(--muted);font-size:0.84rem">${data.total.toLocaleString(i18nLocale())} artistes — page ${data.page}/${data.pages}</span>
     <div style="display:flex;gap:6px">
       <button class="btn sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadLibraryArtists(${data.page - 1})">← Précédent</button>
       <button class="btn sm" ${data.page >= data.pages ? 'disabled' : ''} onclick="loadLibraryArtists(${data.page + 1})">Suivant →</button>
@@ -3916,7 +3941,7 @@ async function loadLibraryRecent() {
     <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
     <td class="num">${t.analyzed && t.bpm ? t.bpm : '-'}</td>
     <td class="num">${fmtDur(t.duration)}</td>
-    <td style="font-size:0.8rem;color:var(--muted)">${t.played_at ? new Date(t.played_at * 1000).toLocaleString('fr-FR') : ''}</td>
+    <td style="font-size:0.8rem;color:var(--muted)">${t.played_at ? new Date(t.played_at * 1000).toLocaleString(i18nLocale()) : ''}</td>
   </tr>`).join('');
   $('#libContent').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -4340,10 +4365,10 @@ async function loadLibraryStats(period = 'all') {
         ${STATE.statsTopTracks.length ? '<button class="btn primary sm" onclick="playQueue(STATE.statsTopTracks, 0)">▶ Lire mon Top titres</button>' : ''}
       </div>
       <div class="kpi-grid">
-        <div class="card kpi"><div class="label">Écoutes</div><div class="val">${data.total_plays.toLocaleString('fr-FR')}</div><div class="sub">sur ${data.active_days} jour(s) actif(s)</div></div>
-        <div class="card kpi"><div class="label">Temps d'écoute</div><div class="val">${fmtDur(data.total_duration)}</div><div class="sub">${Math.round((data.total_duration || 0) / 60).toLocaleString('fr-FR')} minutes cumulées</div></div>
-        <div class="card kpi"><div class="label">Titres uniques</div><div class="val">${data.unique_tracks.toLocaleString('fr-FR')}</div><div class="sub">morceaux différents</div></div>
-        <div class="card kpi"><div class="label">Artistes uniques</div><div class="val">${data.unique_artists.toLocaleString('fr-FR')}</div><div class="sub">univers explorés</div></div>
+        <div class="card kpi"><div class="label">Écoutes</div><div class="val">${data.total_plays.toLocaleString(i18nLocale())}</div><div class="sub">sur ${data.active_days} jour(s) actif(s)</div></div>
+        <div class="card kpi"><div class="label">Temps d'écoute</div><div class="val">${fmtDur(data.total_duration)}</div><div class="sub">${Math.round((data.total_duration || 0) / 60).toLocaleString(i18nLocale())} minutes cumulées</div></div>
+        <div class="card kpi"><div class="label">Titres uniques</div><div class="val">${data.unique_tracks.toLocaleString(i18nLocale())}</div><div class="sub">morceaux différents</div></div>
+        <div class="card kpi"><div class="label">Artistes uniques</div><div class="val">${data.unique_artists.toLocaleString(i18nLocale())}</div><div class="sub">univers explorés</div></div>
       </div>
       <div class="grid-2">
         <div class="card">
@@ -4557,7 +4582,7 @@ function renderAuditModal() {
 
   $('#auditModal').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
-      <h2 style="margin:0">🩺 Audit de la bibliothèque (${d.total_tracks.toLocaleString('fr-FR')} titres • ${d.total_albums.toLocaleString('fr-FR')} albums)</h2>
+      <h2 style="margin:0">🩺 Audit de la bibliothèque (${d.total_tracks.toLocaleString(i18nLocale())} titres • ${d.total_albums.toLocaleString(i18nLocale())} albums)</h2>
       <div style="display:flex;gap:6px">
         <button class="btn sm" onclick="openAuditModal()">↻ Relancer</button>
         <button class="btn sm" onclick="$('#auditModalBg').classList.remove('open')">Fermer</button>
@@ -5252,7 +5277,7 @@ function _renderRoomChatMessages() {
   const nearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 60;
   feed.innerHTML = msgs.length
     ? msgs.map(m => {
-        const tm = m.ts ? new Date(m.ts * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+        const tm = m.ts ? new Date(m.ts * 1000).toLocaleTimeString(i18nLocale(), { hour: '2-digit', minute: '2-digit' }) : '';
         if (m.kind === 'system') {
           return `<div class="room-msg sys">${esc(m.text)} <span class="ts">${tm}</span></div>`;
         }
@@ -6180,7 +6205,7 @@ async function loadLibraryGems() {
     }
     $('#libContent').innerHTML = `<div class="gem-grid">${STATE.gemsList.map((g, i) => {
       const cov = g.cover_path ? `/api/cover?path=${encodeURIComponent(g.cover_path)}&size=160` : '';
-      const dt = new Date(g.created_at * 1000).toLocaleDateString('fr-FR');
+      const dt = new Date(g.created_at * 1000).toLocaleDateString(i18nLocale());
       const playAction = g.item_type === 'album'
         ? `openAlbumDetail(decodeURIComponent('${encArg(g.artist)}'), decodeURIComponent('${encArg(g.album)}'))`
         : `playGemTrack(${i})`;
@@ -6348,7 +6373,7 @@ async function openSharesModal() {
     const list = data.shares || [];
     const rows = list.map(s => {
       const url = `${window.location.origin}/s/${s.token}`;
-      const expTxt = s.expires_at ? (s.expired ? '<span style="color:var(--red)">Expiré</span>' : new Date(s.expires_at * 1000).toLocaleDateString('fr-FR')) : 'Illimité';
+      const expTxt = s.expires_at ? (s.expired ? '<span style="color:var(--red)">Expiré</span>' : new Date(s.expires_at * 1000).toLocaleDateString(i18nLocale())) : 'Illimité';
       return `<tr>
         <td><b>${esc(s.title)}</b> <span class="badge">${esc(s.item_type)}</span></td>
         <td class="num">${s.views}</td>
@@ -6458,7 +6483,7 @@ function loadLibraryOffline() {
   $('#libContent').innerHTML = `<div class="gem-grid">${items.map((it, i) => `
     <div class="gem-card">
       <div style="font-weight:700">${esc(it.label)}</div>
-      <div style="font-size:0.8rem;color:var(--muted)">${(it.tracks || []).length} titre(s) • Sauvegardé le ${new Date(it.cached_at).toLocaleDateString('fr-FR')}</div>
+      <div style="font-size:0.8rem;color:var(--muted)">${(it.tracks || []).length} titre(s) • Sauvegardé le ${new Date(it.cached_at).toLocaleDateString(i18nLocale())}</div>
       <div style="display:flex;gap:8px">
         <button class="btn sm primary" onclick="playQueue(STATE._offlineItems[${i}].tracks, 0)">▶ Écouter</button>
         <button class="btn sm danger" onclick="toggleOfflineCollection(STATE._offlineItems[${i}].key, STATE._offlineItems[${i}].label, [])">Retirer du cache</button>
@@ -6876,7 +6901,7 @@ async function loadArtistSidebar() {
     const data = await api('/api/artists/index');
     STATE.sidebarGroups = data.groups || [];
     const tot = $('#sbArtistTotal');
-    if (tot) tot.textContent = `(${(data.total || 0).toLocaleString('fr-FR')})`;
+    if (tot) tot.textContent = `(${(data.total || 0).toLocaleString(i18nLocale())})`;
     renderArtistSidebar();
   } catch {}
 }
@@ -7160,6 +7185,29 @@ $('#alexaMenuBtn').addEventListener('click', () => { closeHeaderMenu(); openAlex
 $('#alexaModalBg').addEventListener('click', ev => {
   if (ev.target === $('#alexaModalBg')) $('#alexaModalBg').classList.remove('open');
 });
+
+if (window.I18N) {
+  I18N.onChange(() => {
+    try {
+      if (STATE.overviewLoaded && STATE.overview) {
+        const st = STATE.overview.stats;
+        if (st) {
+          renderCamelot($('#camelotSvg'), STATE.overview.camelot);
+          renderRadar($('#radarSvg'), {
+            energy: st.avg_energy, brightness: st.avg_brightness, groove: st.avg_groove,
+            acousticness: st.avg_acoustic, vocalness: st.avg_vocal,
+            onset_norm: Math.min(1, (st.avg_onset || 0) / 5.5),
+          });
+        }
+        drawScatter();
+      }
+      if (STATE.playlists && STATE.playlists.length) renderPlaylistList();
+      if ($('#queueModalBg') && $('#queueModalBg').classList.contains('open')) renderQueueModal();
+      if (STATE.roomDrawerOpen) renderRoomDrawer();
+      I18N.applyDom(document.body);
+    } catch {}
+  });
+}
 
 initAll().then(() => startNowPlayingPolling());
 </script>

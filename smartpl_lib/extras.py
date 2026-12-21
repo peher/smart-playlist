@@ -484,7 +484,7 @@ def resolve_share_tracks(
 
 
 def render_guest_share_html(token: str) -> bytes:
-    """Standalone zero-dependency French guest player page for `/s/<token>`."""
+    """Standalone zero-dependency multilingual (FR/EN/ES/DE) guest player page for `/s/<token>`."""
     safe_tok = "".join(c for c in token if c.isalnum())
     html = f"""<!doctype html>
 <html lang="fr">
@@ -498,6 +498,9 @@ def render_guest_share_html(token: str) -> bytes:
 * {{ box-sizing:border-box; }}
 body {{ margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--t); min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:24px 14px 48px; }}
 .card {{ width:min(760px,100%); background:var(--s1); border:1px solid var(--b); border-radius:16px; padding:20px; box-shadow:0 12px 36px rgba(0,0,0,0.45); }}
+.topbar {{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; }}
+.lang-sel {{ background:var(--s2); border:1px solid var(--b); color:var(--t); border-radius:8px; padding:4px 8px; font-size:0.8rem; font-weight:600; cursor:pointer; }}
+.lang-sel:hover {{ border-color:var(--a); }}
 .head {{ display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-bottom:16px; }}
 .cov {{ width:128px; height:128px; border-radius:12px; background:var(--s2); border:1px solid var(--b); overflow:hidden; display:flex; align-items:center; justify-content:center; font-size:2.4rem; color:var(--m); flex-shrink:0; }}
 .cov img {{ width:100%; height:100%; object-fit:cover; }}
@@ -518,12 +521,40 @@ tr.on {{ background:rgba(88,166,255,0.16); }}
 </style>
 </head>
 <body>
-<div class="card" id="app"><div style="text-align:center;padding:30px;color:var(--m)">Chargement du partage…</div></div>
+<div class="card" id="app"><div style="text-align:center;padding:30px;color:var(--m)" id="loadMsg">Chargement du partage…</div></div>
 <script>
 const TOKEN = {safe_tok!r};
-let TRACKS = [], IDX = -1;
+const MSG = {{
+  fr: {{ locale:'fr-FR', page:'Partage musical', badge:'♪ zikPR • Partage invité', loading:'Chargement du partage…', sharedBy:'Partagé par', track:'titre', tracks:'titres', expires:'Expire le', play:'▶ Écouter', clickToPlay:'Cliquez sur un titre pour lancer la lecture', artist:'Artiste', title:'Titre', duration:'Durée', invalid:'Lien invalide ou expiré.', fallback:'Partage' }},
+  en: {{ locale:'en-US', page:'Music share', badge:'♪ zikPR • Guest share', loading:'Loading share…', sharedBy:'Shared by', track:'track', tracks:'tracks', expires:'Expires on', play:'▶ Play', clickToPlay:'Click a track to start playback', artist:'Artist', title:'Title', duration:'Duration', invalid:'Invalid or expired link.', fallback:'Share' }},
+  es: {{ locale:'es-ES', page:'Compartir música', badge:'♪ zikPR • Enlace invitado', loading:'Cargando enlace…', sharedBy:'Compartido por', track:'pista', tracks:'pistas', expires:'Caduca el', play:'▶ Escuchar', clickToPlay:'Haz clic en una pista para iniciar la reproducción', artist:'Artista', title:'Título', duration:'Duración', invalid:'Enlace inválido o caducado.', fallback:'Compartido' }},
+  de: {{ locale:'de-DE', page:'Musik-Freigabe', badge:'♪ zikPR • Gast-Freigabe', loading:'Freigabe wird geladen…', sharedBy:'Geteilt von', track:'Titel', tracks:'Titel', expires:'Läuft ab am', play:'▶ Anhören', clickToPlay:'Titel anklicken, um die Wiedergabe zu starten', artist:'Künstler', title:'Titel', duration:'Dauer', invalid:'Ungültiger oder abgelaufener Link.', fallback:'Freigabe' }},
+}};
+function detectLang() {{
+  try {{ const q = new URLSearchParams(location.search).get('lang'); if (q && MSG[q.toLowerCase()]) return q.toLowerCase(); }} catch {{}}
+  try {{ const s = localStorage.getItem('smartpl_lang'); if (s && MSG[s]) return s; }} catch {{}}
+  const navs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'fr'];
+  for (const l of navs) {{ const c = String(l || '').toLowerCase().slice(0, 2); if (MSG[c]) return c; }}
+  return 'fr';
+}}
+let LANG = detectLang();
+let DATA = null, TRACKS = [], IDX = -1;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
 const fmt = s => {{ s = Math.max(0, Math.round(s||0)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }};
+const L = () => MSG[LANG] || MSG.fr;
+document.documentElement.lang = LANG;
+document.title = L().page + ' — zikPR';
+const lm = document.getElementById('loadMsg');
+if (lm) lm.textContent = L().loading;
+
+function setGuestLang(c) {{
+  if (!MSG[c]) return;
+  LANG = c;
+  try {{ localStorage.setItem('smartpl_lang', c); }} catch {{}}
+  document.documentElement.lang = LANG;
+  if (DATA) renderShare();
+}}
+
 function playIdx(i) {{
   if (i < 0 || i >= TRACKS.length) return;
   IDX = i;
@@ -537,36 +568,59 @@ function playIdx(i) {{
   au.src = t.audio_url;
   au.play().catch(() => {{}});
 }}
+
+function renderShare() {{
+  const m = L();
+  const d = DATA;
+  const prevAu = document.getElementById('au');
+  const wasPlaying = prevAu && !prevAu.paused && prevAu.src;
+  const prevTime = prevAu ? prevAu.currentTime : 0;
+  const prevSrc = prevAu ? prevAu.src : '';
+  const expTxt = d.expires_at ? ' • ' + m.expires + ' ' + new Date(d.expires_at*1000).toLocaleDateString(m.locale) : '';
+  document.title = (d.title || m.fallback) + ' — zikPR';
+  const curTrack = (IDX >= 0 && TRACKS[IDX]) ? TRACKS[IDX] : null;
+  const nowTxt = curTrack ? ((curTrack.artist ? curTrack.artist + ' — ' : '') + curTrack.title) : m.clickToPlay;
+  document.getElementById('app').innerHTML = `
+    <div class="topbar">
+      <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.6px;color:var(--a);font-weight:700">${{esc(m.badge)}}</div>
+      <select class="lang-sel" onchange="setGuestLang(this.value)">
+        <option value="fr" ${{LANG==='fr'?'selected':''}}>🇫🇷 FR</option>
+        <option value="en" ${{LANG==='en'?'selected':''}}>🇬🇧 EN</option>
+        <option value="es" ${{LANG==='es'?'selected':''}}>🇪🇸 ES</option>
+        <option value="de" ${{LANG==='de'?'selected':''}}>🇩🇪 DE</option>
+      </select>
+    </div>
+    <div class="head">
+      <div class="cov" id="mainCov">${{TRACKS[Math.max(0,IDX)] ? `<img src="${{TRACKS[Math.max(0,IDX)].cover_url}}" alt="" onerror="this.remove()">` : '♪'}}</div>
+      <div style="flex:1;min-width:200px">
+        <h1>${{esc(d.title)}}</h1>
+        <div class="sub">${{esc(m.sharedBy)}} <b>${{esc(d.creator_name)}}</b> • ${{TRACKS.length}} ${{TRACKS.length>1 ? m.tracks : m.track}}${{expTxt}}</div>
+        <div style="margin-top:10px"><button class="btn pri" onclick="playIdx(0)">${{esc(m.play)}}</button></div>
+      </div>
+    </div>
+    <div class="player">
+      <div class="p-now" id="pNow">${{esc(nowTxt)}}</div>
+      <div class="p-row">
+        <button class="btn" onclick="playIdx(Math.max(0,IDX-1))">⏮</button>
+        <audio id="au" controls preload="metadata"></audio>
+        <button class="btn" onclick="playIdx(IDX+1)">⏭</button>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>#</th><th>${{esc(m.artist)}}</th><th>${{esc(m.title)}}</th><th>${{esc(m.duration)}}</th></tr></thead>
+      <tbody>${{TRACKS.map((t,i) => `<tr class="${{i===IDX?'on':''}}" data-i="${{i}}" onclick="playIdx(${{i}})"><td>${{i+1}}</td><td><b>${{esc(t.artist)}}</b></td><td>${{esc(t.title)}}</td><td>${{fmt(t.duration)}}</td></tr>`).join('')}}</tbody>
+    </table>`;
+  const au = document.getElementById('au');
+  if (prevSrc) {{
+    au.src = prevSrc;
+    au.addEventListener('loadedmetadata', () => {{ try {{ au.currentTime = prevTime; }} catch {{}} if (wasPlaying) au.play().catch(() => {{}}); }}, {{ once: true }});
+  }}
+  au.addEventListener('ended', () => {{ if (IDX + 1 < TRACKS.length) playIdx(IDX + 1); }});
+}}
+
 fetch('/api/public/share/' + encodeURIComponent(TOKEN))
-  .then(async r => {{ const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Lien invalide ou expiré.'); return d; }})
-  .then(d => {{
-    TRACKS = d.tracks || [];
-    const expTxt = d.expires_at ? ' • Expire le ' + new Date(d.expires_at*1000).toLocaleDateString('fr-FR') : '';
-    document.title = (d.title || 'Partage') + ' — zikPR';
-    document.getElementById('app').innerHTML = `
-      <div class="head">
-        <div class="cov" id="mainCov">${{TRACKS[0] ? `<img src="${{TRACKS[0].cover_url}}" alt="" onerror="this.remove()">` : '♪'}}</div>
-        <div style="flex:1;min-width:200px">
-          <div style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.6px;color:var(--a);font-weight:700;margin-bottom:4px">♪ zikPR • Partage invité</div>
-          <h1>${{esc(d.title)}}</h1>
-          <div class="sub">Partagé par <b>${{esc(d.creator_name)}}</b> • ${{TRACKS.length}} titre${{TRACKS.length>1?'s':''}}${{expTxt}}</div>
-          <div style="margin-top:10px"><button class="btn pri" onclick="playIdx(0)">▶ Écouter</button></div>
-        </div>
-      </div>
-      <div class="player">
-        <div class="p-now" id="pNow">Cliquez sur un titre pour lancer la lecture</div>
-        <div class="p-row">
-          <button class="btn" onclick="playIdx(Math.max(0,IDX-1))">⏮</button>
-          <audio id="au" controls preload="metadata"></audio>
-          <button class="btn" onclick="playIdx(IDX+1)">⏭</button>
-        </div>
-      </div>
-      <table>
-        <thead><tr><th>#</th><th>Artiste</th><th>Titre</th><th>Durée</th></tr></thead>
-        <tbody>${{TRACKS.map((t,i) => `<tr data-i="${{i}}" onclick="playIdx(${{i}})"><td>${{i+1}}</td><td><b>${{esc(t.artist)}}</b></td><td>${{esc(t.title)}}</td><td>${{fmt(t.duration)}}</td></tr>`).join('')}}</tbody>
-      </table>`;
-    document.getElementById('au').addEventListener('ended', () => {{ if (IDX + 1 < TRACKS.length) playIdx(IDX + 1); }});
-  }})
+  .then(async r => {{ const d = await r.json(); if (!r.ok) throw new Error(d.error || L().invalid); return d; }})
+  .then(d => {{ DATA = d; TRACKS = d.tracks || []; renderShare(); }})
   .catch(e => {{ document.getElementById('app').innerHTML = '<div class="err">🔗 ' + esc(e.message) + '</div>'; }});
 </script>
 </body>

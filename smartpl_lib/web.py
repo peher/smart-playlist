@@ -122,6 +122,7 @@ from .subsonic import (
 )
 
 UI_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_ui.html")
+I18N_JS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "i18n.js")
 FAVICON_SVG = (
     b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
     b"<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>"
@@ -2559,6 +2560,14 @@ def create_server(
                 return
             if path == "/sw.js":
                 self._send_bytes(200, "application/javascript; charset=utf-8", PWA_SW_JS, {"Cache-Control": "no-cache"})
+                return
+            if path == "/i18n.js":
+                try:
+                    js_bytes = open(I18N_JS_PATH, "rb").read()
+                except OSError as exc:
+                    self._send_json(500, {"error": str(exc)})
+                    return
+                self._send_bytes(200, "application/javascript; charset=utf-8", js_bytes, {"Cache-Control": "no-store"})
                 return
             if path == "/icon-192.png":
                 ctype, data = _get_pwa_icon(192)

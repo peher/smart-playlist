@@ -1316,6 +1316,26 @@ def main() -> None:
             finally:
                 os.environ.pop("SMARTPL_ALEXA_SKIP_VERIFY", None)
 
+            # 8g. Multilingual UI (/i18n.js + header selector + guest share /s/<token>)
+            r_i18n = urllib.request.urlopen(f"{burl}/i18n.js")
+            assert r_i18n.status == 200
+            i18n_body = r_i18n.read().decode("utf-8")
+            for code in ("fr-FR", "en-US", "es-ES", "de-DE"):
+                assert code in i18n_body, f"Missing locale {code} in /i18n.js"
+            index_html = urllib.request.urlopen(f"{burl}/").read().decode("utf-8")
+            assert '<script src="/i18n.js"></script>' in index_html
+            assert "data-lang-select" in index_html
+            t0_path = json.loads(op_pat.open(f"{burl}/api/tracks?per_page=1").read().decode("utf-8"))["tracks"][0]["path"]
+            sh_tr = json.loads(op_pat.open(urllib.request.Request(
+                f"{burl}/api/shares",
+                data=json.dumps({"item_type": "track", "item_key": t0_path, "title": "Test Track", "expires_days": 1}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))["share"]
+            guest_html = urllib.request.urlopen(f"{burl}/s/{sh_tr['token']}").read().decode("utf-8")
+            for code in ("fr-FR", "en-US", "es-ES", "de-DE", "setGuestLang"):
+                assert code in guest_html, f"Missing {code} in guest share page"
+
             # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)
             import xml.etree.ElementTree as ET
 
