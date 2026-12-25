@@ -751,6 +751,20 @@
     "Profil acoustique": { en: "Acoustic profile", es: "Perfil acústico", de: "Akustikprofil", tl: "Akustikong profile" },
     "Aucune écoute enregistrée sur cette période.": { en: "No plays recorded for this period.", es: "Sin escuchas registradas en este periodo.", de: "Keine Wiedergaben für diesen Zeitraum.", tl: "Walang naitalang pakikinig sa panahong ito." },
     "Actualiser": { en: "Refresh", es: "Actualizar", de: "Aktualisieren", tl: "I-refresh" },
+    "Bibliothèque :": { en: "Library:", es: "Biblioteca:", de: "Bibliothek:", tl: "Aklatan:" },
+    "Découvrir": { en: "Discover", es: "Descubrir", de: "Entdecken", tl: "Tuklasin" },
+    "🎭 Ambiances & Mix ▾": { en: "🎭 Moods & Mixes ▾", es: "🎭 Ambientes y Mix ▾", de: "🎭 Stimmungen & Mixe ▾", tl: "🎭 Mga Mood at Mix ▾" },
+    "Ambiances & découvertes (1 clic)": { en: "Moods & discoveries (1 click)", es: "Ambientes y descubrimientos (1 clic)", de: "Stimmungen & Entdeckungen (1 Klick)", tl: "Mga mood at tuklas (1 click)" },
+    "⚙️ Filtres avancés": { en: "⚙️ Advanced filters", es: "⚙️ Filtros avanzados", de: "⚙️ Erweiterte Filter", tl: "⚙️ Mga advanced na filter" },
+    "Plus d'actions, égaliseur & options audio": { en: "More actions, equalizer & audio options", es: "Más acciones, ecualizador y opciones de audio", de: "Weitere Aktionen, Equalizer & Audiooptionen", tl: "Iba pang aksyon, equalizer at audio options" },
+    "Actions sur le titre": { en: "Track actions", es: "Acciones de la pista", de: "Titelaktionen", tl: "Mga aksyon sa kanta" },
+    "+PL Playlist": { en: "+PL Playlist", es: "+PL Playlist", de: "+PL Playlist", tl: "+PL Playlist" },
+    "↓ Télécharger": { en: "↓ Download", es: "↓ Descargar", de: "↓ Herunterladen", tl: "↓ I-download" },
+    "🔗 Partager": { en: "🔗 Share", es: "🔗 Compartir", de: "🔗 Teilen", tl: "🔗 Ibahagi" },
+    "🎛️ Égaliseur": { en: "🎛️ Equalizer", es: "🎛️ Ecualizador", de: "🎛️ Equalizer", tl: "🎛️ Equalizer" },
+    "∞ Similaires": { en: "∞ Similar", es: "∞ Similares", de: "∞ Ähnliche", tl: "∞ Katulad" },
+    "⋯ Actions ▾": { en: "⋯ Actions ▾", es: "⋯ Acciones ▾", de: "⋯ Aktionen ▾", tl: "⋯ Mga Aksyon ▾" },
+    "⋯ Plus ▾": { en: "⋯ More ▾", es: "⋯ Más ▾", de: "⋯ Mehr ▾", tl: "⋯ Higit pa ▾" },
   };
 
   // Pattern rules for dynamic / interpolated strings
