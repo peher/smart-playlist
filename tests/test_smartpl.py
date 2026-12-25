@@ -1351,6 +1351,34 @@ def main() -> None:
             st_other = json.loads(op_pat.open(f"{burl}/api/stats/personal?user=alice&period=all").read().decode("utf-8"))
             assert st_other["user"]["username"] == "alice" and st_other["total_plays"] >= 1, st_other
 
+            # 8i. Mobile Bearer token authentication & custom client play logging
+            mob_login = json.loads(urllib.request.urlopen(urllib.request.Request(
+                f"{burl}/api/auth/login",
+                data=json.dumps({"username": "alice", "password": "newalice42"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )).read().decode("utf-8"))
+            mob_tok = mob_login.get("token") or ""
+            assert len(mob_tok) >= 16, mob_login
+            mob_me = json.loads(urllib.request.urlopen(urllib.request.Request(
+                f"{burl}/api/auth/me",
+                headers={"Authorization": f"Bearer {mob_tok}"},
+            )).read().decode("utf-8"))
+            assert mob_me["authenticated"] is True and mob_me["user"]["username"] == "alice", mob_me
+            mob_alb = json.loads(urllib.request.urlopen(urllib.request.Request(
+                f"{burl}/api/albums?sort=recent&per_page=5",
+                headers={"Authorization": f"Bearer {mob_tok}"},
+            )).read().decode("utf-8"))
+            assert mob_alb["total"] >= 1, mob_alb
+            urllib.request.urlopen(urllib.request.Request(
+                f"{burl}/api/play",
+                data=json.dumps({"path": bp_path, "client": "Android Auto"}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {mob_tok}"},
+                method="POST",
+            ))
+            np_mob = json.loads(op_pat.open(f"{burl}/api/now-playing").read().decode("utf-8"))
+            assert any(e.get("client") == "Android Auto" and e.get("username") == "alice" for e in np_mob["entries"]), np_mob
+
             # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)
             import xml.etree.ElementTree as ET
 

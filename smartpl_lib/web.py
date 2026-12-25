@@ -2326,6 +2326,11 @@ def create_server(
             self.wfile.write(body)
 
         def _get_session_token(self) -> str:
+            auth_hdr = (self.headers.get("Authorization") or "").strip()
+            if auth_hdr.lower().startswith("bearer "):
+                tok = auth_hdr[7:].strip()
+                if tok:
+                    return tok
             raw_cookie = self.headers.get("Cookie") or ""
             if not raw_cookie:
                 return ""
@@ -3497,6 +3502,7 @@ def create_server(
                         200,
                         {
                             "user": user_ok.to_dict(),
+                            "token": tok,
                             "can_personal_broadcast": is_personal_broadcast_allowed(user_ok),
                             "auto_broadcast": is_personal_broadcast_allowed(user_ok),
                         },
@@ -4093,9 +4099,11 @@ def create_server(
                         self._send_json(404, {"error": "Titre introuvable."})
                         return
                     tr_obj = _row_to_track(row)
-                    if record_play(conn, track_path, user_id=user.id if user else None, client="Web", dedupe_seconds=15.0):
-                        log_play_event(user.username if user else "local", "Web", tr_obj)
-                    subsonic.catalog.record_now_playing(user, tr_obj, client="Web")
+                    client_raw = str(body.get("client") or "").strip()
+                    client_name = client_raw[:24] if client_raw else "Web"
+                    if record_play(conn, track_path, user_id=user.id if user else None, client=client_name, dedupe_seconds=15.0):
+                        log_play_event(user.username if user else "local", client_name, tr_obj)
+                    subsonic.catalog.record_now_playing(user, tr_obj, client=client_name)
                     self._send_json(200, {"ok": True})
                     return
 
