@@ -939,6 +939,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
         <button class="menu-item" id="sharesMenuBtn">🔗 Mes liens partagés (invités)</button>
         <div class="menu-sep"></div>
         <button class="menu-item" id="pwaInstallBtn" style="display:none">📲 Installer l'application</button>
+        <button class="menu-item" id="androidAppBtn">📱 App Android &amp; Auto (APK)</button>
         <button class="menu-item" id="refreshBtn">↻ Actualiser les données</button>
         <button class="menu-item" id="themeBtn">☀️ Basculer thème clair/sombre</button>
         <div class="menu-sep" id="menuAuthSep" style="display:none"></div>
@@ -1449,6 +1450,9 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 </div>
 <div class="modal-bg" id="alexaModalBg">
   <div class="modal" id="alexaModal" style="max-width:640px"></div>
+</div>
+<div class="modal-bg" id="androidAppModalBg">
+  <div class="modal" id="androidAppModal" style="max-width:560px"></div>
 </div>
 
 <div class="party-overlay" id="partyOverlay">
@@ -5386,6 +5390,115 @@ $('#pwaInstallBtn').addEventListener('click', async () => {
   try { await _deferredPwaPrompt.userChoice; } catch {}
   _deferredPwaPrompt = null;
   $('#pwaInstallBtn').style.display = 'none';
+});
+
+async function openAndroidAppModal() {
+  const modal = $('#androidAppModal');
+  $('#androidAppModalBg').classList.add('open');
+  modal.innerHTML = '<div style="padding:18px;color:var(--muted)">Chargement des informations APK…</div>';
+  try {
+    const info = await api('/api/app/version');
+    renderAndroidAppModal(info);
+  } catch (e) {
+    modal.innerHTML = `<div style="padding:18px;color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+
+function renderAndroidAppModal(info, statusMsg = null, isErr = false) {
+  const modal = $('#androidAppModal');
+  const isAdminOrSolo = !STATE.authRequired || (STATE.user && STATE.user.is_admin);
+  const sizeMo = info && info.size ? `${(info.size / 1048576).toFixed(1)} Mo` : '';
+  const dateStr = info && info.updated_at ? new Date(info.updated_at * 1000).toLocaleDateString('fr-FR') : '';
+
+  const bannerHtml = statusMsg
+    ? `<div style="padding:10px 12px;border-radius:8px;margin-bottom:12px;background:${isErr ? 'rgba(239,68,68,.14)' : 'rgba(16,185,129,.14)'};border:1px solid ${isErr ? 'var(--red)' : 'var(--green)'}">${esc(statusMsg)}</div>`
+    : '';
+
+  const dlHtml = info && info.available
+    ? `<div style="padding:14px;border-radius:12px;background:var(--surface-2,rgba(255,255,255,.04));border:1px solid var(--border);margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+          <div>
+            <div style="font-weight:700;font-size:1.05rem">zikPR Android v${esc(info.version_name || '1.0.0')} <span style="font-size:0.8rem;color:var(--muted)">(build #${info.version_code || 1})</span></div>
+            <div style="font-size:0.82rem;color:var(--muted)">${esc([sizeMo, dateStr].filter(Boolean).join(' • '))}</div>
+          </div>
+          <a class="btn primary" href="/api/app/apk" download="zikPR-${esc(info.version_name || 'android')}.apk" style="text-decoration:none">📥 Télécharger l'APK</a>
+        </div>
+        ${info.notes ? `<div style="font-size:0.86rem;color:var(--text);margin-top:6px;white-space:pre-line">${esc(info.notes)}</div>` : ''}
+      </div>`
+    : `<div style="padding:14px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--border);color:var(--muted);margin-bottom:14px">
+        Aucun fichier APK n'a encore été publié sur ce serveur.
+      </div>`;
+
+  const guideHtml = `
+    <div style="font-size:0.84rem;color:var(--muted);line-height:1.5;margin-bottom:14px">
+      <b>Installation &amp; Android Auto :</b><br>
+      1. Téléchargez et ouvrez l'APK sur votre téléphone Android (autorisez l'installation depuis votre navigateur si demandé).<br>
+      2. Les futures mises à jour peuvent ensuite se faire directement depuis l'application dans <b>Bibliothèque → Compte &amp; Auto</b>.<br>
+      3. Pour afficher l'app dans votre voiture : paramètres <b>Android Auto → 10 appuis sur « Version » → Menu ⋮ → Paramètres développeur → cocher « Sources inconnues »</b>.
+    </div>
+  `;
+
+  const adminHtml = isAdminOrSolo
+    ? `<div style="border-top:1px solid var(--border);padding-top:12px">
+        <div style="font-weight:700;margin-bottom:8px">Administration — Publier une mise à jour APK</div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <input type="file" id="apkFileInput" accept=".apk,application/vnd.android.package-archive">
+          <div style="display:flex;gap:8px">
+            <input class="input" id="apkVerNameInput" placeholder="Version (ex: 1.1.0)" value="${esc(info && info.available ? info.version_name : '1.1.0')}" style="flex:1">
+            <input class="input" id="apkVerCodeInput" type="number" placeholder="Build (ex: 2)" value="${info && info.available ? (info.version_code + 1) : 2}" style="width:120px">
+          </div>
+          <input class="input" id="apkNotesInput" placeholder="Notes de version (optionnel)">
+          <button class="btn primary" id="apkUploadBtn">⬆ Mettre en ligne l'APK</button>
+        </div>
+      </div>`
+    : '';
+
+  modal.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h3 style="margin:0;font-size:1.1rem">📱 Application Android &amp; Android Auto</h3>
+      <button class="btn sm" onclick="$('#androidAppModalBg').classList.remove('open')">Fermer</button>
+    </div>
+    ${bannerHtml}
+    ${dlHtml}
+    ${guideHtml}
+    ${adminHtml}
+  `;
+
+  const upBtn = $('#apkUploadBtn');
+  if (upBtn) {
+    upBtn.addEventListener('click', async () => {
+      const f = $('#apkFileInput').files[0];
+      if (!f) { toast('Sélectionnez un fichier .apk.', true); return; }
+      const vname = ($('#apkVerNameInput').value || '').trim();
+      const vcode = ($('#apkVerCodeInput').value || '').trim();
+      const notes = ($('#apkNotesInput').value || '').trim();
+      upBtn.disabled = true;
+      upBtn.textContent = 'Envoi en cours…';
+      try {
+        const qs = new URLSearchParams();
+        if (vname) qs.set('version_name', vname);
+        if (vcode) qs.set('version_code', vcode);
+        if (notes) qs.set('notes', notes);
+        const resp = await fetch(`/api/admin/app/apk?${qs.toString()}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/vnd.android.package-archive' },
+          body: f,
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+        toast('APK publié avec succès !');
+        renderAndroidAppModal(data, `APK v${data.version_name} (build #${data.version_code}) mis en ligne !`, false);
+      } catch (e) {
+        toast(e.message, true);
+        renderAndroidAppModal(info, e.message, true);
+      }
+    });
+  }
+}
+
+$('#androidAppBtn').addEventListener('click', () => { closeHeaderMenu(); openAndroidAppModal(); });
+$('#androidAppModalBg').addEventListener('click', ev => {
+  if (ev.target === $('#androidAppModalBg')) $('#androidAppModalBg').classList.remove('open');
 });
 
 // --- Synchronized Listening Rooms, Personal Broadcast & Lightweight Chat ---

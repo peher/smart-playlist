@@ -2271,6 +2271,119 @@ def create_server(
 
     scanner = _LibraryScanManager(db_path=db_path, library_dir=library_dir, on_done=_invalidate_all)
 
+    app_dir = os.environ.get("SMARTPL_APK_DIR") or os.path.join(
+        os.path.dirname(os.path.abspath(db_path)), "android_app"
+    )
+    apk_file_path = os.path.join(app_dir, "zikpr.apk")
+    meta_file_path = os.path.join(app_dir, "zikpr-app.json")
+    _apk_lock = threading.Lock()
+    _apk_hash_cache: Dict[str, Tuple[int, float, str]] = {}
+
+    def _get_android_app_meta() -> Dict[str, Any]:
+        with _apk_lock:
+            if not os.path.isfile(apk_file_path):
+                return {
+                    "available": False,
+                    "version_code": 0,
+                    "version_name": "",
+                    "size": 0,
+                    "sha256": "",
+                    "notes": "",
+                    "updated_at": 0.0,
+                    "download_url": "/api/app/apk",
+                }
+            st = os.stat(apk_file_path)
+            size = int(st.st_size)
+            mtime = float(st.st_mtime)
+            meta: Dict[str, Any] = {}
+            if os.path.isfile(meta_file_path):
+                try:
+                    with open(meta_file_path, "r", encoding="utf-8") as fh:
+                        loaded = json.load(fh)
+                        if isinstance(loaded, dict):
+                            meta = loaded
+                except Exception:
+                    meta = {}
+            cached = _apk_hash_cache.get(apk_file_path)
+            if cached and cached[0] == size and cached[1] == mtime:
+                sha = cached[2]
+            elif isinstance(meta.get("sha256"), str) and len(meta["sha256"]) == 64 and meta.get("size") == size:
+                sha = meta["sha256"]
+                _apk_hash_cache[apk_file_path] = (size, mtime, sha)
+            else:
+                h = hashlib.sha256()
+                with open(apk_file_path, "rb") as fh:
+                    while True:
+                        chunk = fh.read(65536)
+                        if not chunk:
+                            break
+                        h.update(chunk)
+                sha = h.hexdigest()
+                _apk_hash_cache[apk_file_path] = (size, mtime, sha)
+            return {
+                "available": True,
+                "version_code": int(meta.get("version_code") or 1),
+                "version_name": str(meta.get("version_name") or "1.0.0"),
+                "size": size,
+                "sha256": sha,
+                "notes": str(meta.get("notes") or ""),
+                "updated_at": float(meta.get("updated_at") or mtime),
+                "download_url": "/api/app/apk",
+            }
+
+    def _save_android_app_apk(
+        raw_bytes: bytes,
+        version_code: Optional[int],
+        version_name: str,
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+                names = set(zf.namelist())
+                if "AndroidManifest.xml" not in names or not any(n.endswith(".dex") for n in names):
+                    raise ValueError("Ce fichier n'est pas un APK Android valide (AndroidManifest.xml/dex manquant).")
+        except zipfile.BadZipFile as exc:
+            raise ValueError("Fichier APK invalide (archive ZIP corrompue).") from exc
+
+        with _apk_lock:
+            os.makedirs(app_dir, exist_ok=True)
+            prev_code = 0
+            if os.path.isfile(meta_file_path):
+                try:
+                    with open(meta_file_path, "r", encoding="utf-8") as fh:
+                        prev_code = int((json.load(fh) or {}).get("version_code") or 0)
+                except Exception:
+                    prev_code = 0
+            vcode = int(version_code) if (version_code is not None and version_code > 0) else (prev_code + 1)
+            vname = (version_name or "").strip()[:32] or f"1.0.{vcode}"
+            sha = hashlib.sha256(raw_bytes).hexdigest()
+            now_ts = time.time()
+
+            tmp_apk = apk_file_path + ".tmp"
+            with open(tmp_apk, "wb") as fh:
+                fh.write(raw_bytes)
+            os.replace(tmp_apk, apk_file_path)
+
+            meta_obj = {
+                "version_code": vcode,
+                "version_name": vname,
+                "size": len(raw_bytes),
+                "sha256": sha,
+                "notes": (notes or "").strip()[:500],
+                "updated_at": now_ts,
+            }
+            tmp_meta = meta_file_path + ".tmp"
+            with open(tmp_meta, "w", encoding="utf-8") as fh:
+                json.dump(meta_obj, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp_meta, meta_file_path)
+            st = os.stat(apk_file_path)
+            _apk_hash_cache[apk_file_path] = (int(st.st_size), float(st.st_mtime), sha)
+            return {
+                "available": True,
+                **meta_obj,
+                "download_url": "/api/app/apk",
+            }
+
     def _resolve_track_dicts(conn: sqlite3.Connection, raw_paths: Any) -> List[Dict[str, Any]]:
         if isinstance(raw_paths, str):
             paths = [raw_paths]
@@ -2427,6 +2540,7 @@ def create_server(
             file_path: str,
             as_attachment: bool = False,
             download_name: Optional[str] = None,
+            content_type: str = "audio/mpeg",
         ) -> None:
             try:
                 file_size = os.path.getsize(file_path)
@@ -2463,10 +2577,11 @@ def create_server(
 
             length = end - start + 1
             self.send_response(status)
-            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Type", content_type)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(length))
             if as_attachment:
+                self.send_header("Cache-Control", "no-store")
                 self.send_header(
                     "Content-Disposition",
                     _content_disposition_attachment(download_name or os.path.basename(file_path)),
@@ -3395,6 +3510,24 @@ def create_server(
                     self._send_json(200, detail)
                     return
 
+                if path == "/api/app/version":
+                    self._send_json(200, _get_android_app_meta())
+                    return
+
+                if path == "/api/app/apk":
+                    meta = _get_android_app_meta()
+                    if not meta.get("available") or not os.path.isfile(apk_file_path):
+                        self._send_json(404, {"error": "Aucune application Android publiée pour le moment."})
+                        return
+                    ver_lbl = _sanitize_filename(meta.get("version_name") or "android", fallback="android")
+                    self._stream_audio_file(
+                        apk_file_path,
+                        as_attachment=True,
+                        download_name=f"zikPR-{ver_lbl}.apk",
+                        content_type="application/vnd.android.package-archive",
+                    )
+                    return
+
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Route introuvable"})
             finally:
                 conn.close()
@@ -3482,6 +3615,27 @@ def create_server(
                     if tok:
                         delete_session(conn, tok)
                     self._send_json(200, {"ok": True}, {"Set-Cookie": self._session_cookie_header("", clear=True)})
+                    return
+
+                if path == "/api/admin/app/apk":
+                    if not self._require_admin_or_solo(conn):
+                        return
+                    length = int(self.headers.get("Content-Length", "0") or 0)
+                    if length <= 0 or length > 120 * 1024 * 1024:
+                        self._send_json(400, {"error": "Taille de fichier APK invalide (max 120 Mo)."})
+                        return
+                    raw_apk = self.rfile.read(length)
+                    qs_p = urllib.parse.parse_qs(parsed.query)
+                    vcode_raw = (qs_p.get("version_code", [""])[0] or self.headers.get("X-Version-Code") or "").strip()
+                    vname_raw = (qs_p.get("version_name", [""])[0] or self.headers.get("X-Version-Name") or "").strip()
+                    notes_raw = (qs_p.get("notes", [""])[0] or self.headers.get("X-Release-Notes") or "").strip()
+                    vcode_int = int(vcode_raw) if vcode_raw.isdigit() else None
+                    try:
+                        saved_meta = _save_android_app_apk(raw_apk, vcode_int, vname_raw, notes_raw)
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+                    self._send_json(200, {"ok": True, **saved_meta})
                     return
 
                 body = self._read_json_body()

@@ -47,6 +47,7 @@
     "🎯 Blind Test musical": { en: "🎯 Music Blind Test", es: "🎯 Blind Test musical", de: "🎯 Musik-Blindtest", tl: "🎯 Blind Test ng Musika" },
     "🔗 Mes liens partagés (invités)": { en: "🔗 My guest share links", es: "🔗 Mis enlaces compartidos", de: "🔗 Meine Gast-Freigabelinks", tl: "🔗 Mga ibinahaging link (bisita)" },
     "📲 Installer l'application": { en: "📲 Install app", es: "📲 Instalar aplicación", de: "📲 App installieren", tl: "📲 I-install ang app" },
+    "📱 App Android & Auto (APK)": { en: "📱 Android & Auto App (APK)", es: "📱 App Android y Auto (APK)", de: "📱 Android & Auto App (APK)", tl: "📱 App sa Android at Auto (APK)" },
     "↻ Actualiser les données": { en: "↻ Refresh data", es: "↻ Actualizar datos", de: "↻ Daten aktualisieren", tl: "↻ I-refresh ang data" },
     "☀️ Basculer thème clair/sombre": { en: "☀️ Toggle light/dark theme", es: "☀️ Cambiar tema claro/oscuro", de: "☀️ Hell-/Dunkelmodus wechseln", tl: "☀️ Palitan ang maliwanag/madilim na tema" },
     "🌙 Passer en mode sombre": { en: "🌙 Switch to dark mode", es: "🌙 Cambiar a modo oscuro", de: "🌙 Zum Dunkelmodus wechseln", tl: "🌙 Lumipat sa madilim na tema" },

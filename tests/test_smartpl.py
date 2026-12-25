@@ -1379,6 +1379,66 @@ def main() -> None:
             np_mob = json.loads(op_pat.open(f"{burl}/api/now-playing").read().decode("utf-8"))
             assert any(e.get("client") == "Android Auto" and e.get("username") == "alice" for e in np_mob["entries"]), np_mob
 
+            # 8j. Android APK hosting, versioning, admin upload, and download
+            ver0 = json.loads(urllib.request.urlopen(urllib.request.Request(
+                f"{burl}/api/app/version",
+                headers={"Authorization": f"Bearer {mob_tok}"},
+            )).read().decode("utf-8"))
+            assert ver0["available"] is False and ver0["version_code"] == 0, ver0
+            try:
+                op_alice.open(f"{burl}/api/app/apk")
+                assert False, "APK not uploaded yet should return 404"
+            except urllib.error.HTTPError as he:
+                assert he.code == 404
+            try:
+                op_alice.open(urllib.request.Request(
+                    f"{burl}/api/admin/app/apk?version_code=2&version_name=1.1.0",
+                    data=b"notanapk",
+                    headers={"Content-Type": "application/vnd.android.package-archive"},
+                    method="POST",
+                ))
+                assert False, "Non-admin should get 403 uploading APK"
+            except urllib.error.HTTPError as he:
+                assert he.code == 403
+            try:
+                op_pat.open(urllib.request.Request(
+                    f"{burl}/api/admin/app/apk?version_code=2&version_name=1.1.0",
+                    data=b"badbytes",
+                    headers={"Content-Type": "application/vnd.android.package-archive"},
+                    method="POST",
+                ))
+                assert False, "Invalid APK bytes should return 400"
+            except urllib.error.HTTPError as he:
+                assert he.code == 400
+
+            apk_buf = _io.BytesIO()
+            with _zipfile.ZipFile(apk_buf, "w") as zf:
+                zf.writestr("AndroidManifest.xml", b"fake-manifest")
+                zf.writestr("classes.dex", b"fake-dex-payload")
+            fake_apk_bytes = apk_buf.getvalue()
+
+            up_res = json.loads(op_pat.open(urllib.request.Request(
+                f"{burl}/api/admin/app/apk?version_code=2&version_name=1.1.0&notes=Release+test",
+                data=fake_apk_bytes,
+                headers={"Content-Type": "application/vnd.android.package-archive"},
+                method="POST",
+            )).read().decode("utf-8"))
+            assert up_res["ok"] is True and up_res["available"] is True and up_res["version_code"] == 2, up_res
+
+            ver1 = json.loads(urllib.request.urlopen(urllib.request.Request(
+                f"{burl}/api/app/version",
+                headers={"Authorization": f"Bearer {mob_tok}"},
+            )).read().decode("utf-8"))
+            assert ver1["available"] is True and ver1["version_code"] == 2 and ver1["version_name"] == "1.1.0" and ver1["size"] == len(fake_apk_bytes), ver1
+
+            with urllib.request.urlopen(urllib.request.Request(
+                f"{burl}/api/app/apk",
+                headers={"Authorization": f"Bearer {mob_tok}"},
+            )) as r_apk:
+                assert r_apk.status == 200
+                assert r_apk.headers.get("Content-Type") == "application/vnd.android.package-archive"
+                assert r_apk.read() == fake_apk_bytes
+
             # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)
             import xml.etree.ElementTree as ET
 
