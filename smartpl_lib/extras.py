@@ -490,13 +490,13 @@ def render_guest_share_html(token: str) -> bytes:
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Partage musical — zikPR</title>
 <link rel="icon" href="/favicon.ico">
 <style>
 :root {{ --bg:#0d1117; --s1:#161b22; --s2:#21262d; --b:#30363d; --t:#e6edf3; --m:#8b949e; --a:#58a6ff; --a2:#a371f7; }}
 * {{ box-sizing:border-box; }}
-body {{ margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--t); min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:24px 14px 48px; }}
+body {{ margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--t); min-height:100dvh; display:flex; flex-direction:column; align-items:center; padding:24px 14px 48px; overflow-x:hidden; }}
 .card {{ width:min(760px,100%); background:var(--s1); border:1px solid var(--b); border-radius:16px; padding:20px; box-shadow:0 12px 36px rgba(0,0,0,0.45); }}
 .topbar {{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; }}
 .lang-sel {{ background:var(--s2); border:1px solid var(--b); color:var(--t); border-radius:8px; padding:4px 8px; font-size:0.8rem; font-weight:600; cursor:pointer; }}
@@ -504,20 +504,30 @@ body {{ margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif
 .head {{ display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-bottom:16px; }}
 .cov {{ width:128px; height:128px; border-radius:12px; background:var(--s2); border:1px solid var(--b); overflow:hidden; display:flex; align-items:center; justify-content:center; font-size:2.4rem; color:var(--m); flex-shrink:0; }}
 .cov img {{ width:100%; height:100%; object-fit:cover; }}
-h1 {{ margin:0 0 6px 0; font-size:1.35rem; }}
+h1 {{ margin:0 0 6px 0; font-size:1.35rem; word-break:break-word; }}
 .sub {{ color:var(--m); font-size:0.86rem; }}
 .player {{ background:var(--s2); border:1px solid var(--b); border-radius:12px; padding:12px; margin-bottom:16px; }}
 .p-now {{ font-weight:700; margin-bottom:6px; font-size:0.95rem; }}
 .p-row {{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }}
-audio {{ flex:1; min-width:220px; height:38px; }}
-.btn {{ background:var(--s1); border:1px solid var(--b); color:var(--t); padding:6px 12px; border-radius:8px; cursor:pointer; font-size:0.85rem; }}
+audio {{ flex:1; min-width:200px; width:100%; height:38px; }}
+.btn {{ background:var(--s1); border:1px solid var(--b); color:var(--t); padding:6px 12px; border-radius:8px; cursor:pointer; font-size:0.85rem; touch-action:manipulation; }}
 .btn:hover {{ border-color:var(--a); color:var(--a); }}
 .btn.pri {{ background:var(--a); border-color:var(--a); color:#fff; font-weight:600; }}
+.tbl-wrap {{ overflow-x:auto; -webkit-overflow-scrolling:touch; max-width:100%; }}
 table {{ width:100%; border-collapse:collapse; font-size:0.88rem; }}
 td,th {{ padding:8px 6px; border-bottom:1px solid var(--b); text-align:left; }}
 tr:hover {{ background:var(--s2); cursor:pointer; }}
 tr.on {{ background:rgba(88,166,255,0.16); }}
 .err {{ text-align:center; padding:40px 16px; color:#f85149; font-size:1.02rem; }}
+@media (max-width:560px) {{
+  body {{ padding:12px 10px 32px; }}
+  .card {{ padding:14px; border-radius:14px; }}
+  .cov {{ width:96px; height:96px; }}
+  h1 {{ font-size:1.15rem; }}
+  audio {{ min-width:0; }}
+  .btn {{ min-height:36px; }}
+  td,th {{ padding:9px 5px; font-size:0.82rem; }}
+}}
 </style>
 </head>
 <body>
@@ -613,10 +623,10 @@ function renderShare() {{
         <button class="btn" onclick="playIdx(IDX+1)">⏭</button>
       </div>
     </div>
-    <table>
+    <div class="tbl-wrap"><table>
       <thead><tr><th>#</th><th>${{esc(m.artist)}}</th><th>${{esc(m.title)}}</th><th>${{esc(m.duration)}}</th></tr></thead>
       <tbody>${{TRACKS.map((t,i) => `<tr class="${{i===IDX?'on':''}}" data-i="${{i}}" onclick="playIdx(${{i}})"><td>${{i+1}}</td><td><b>${{esc(t.artist)}}</b></td><td>${{esc(t.title)}}</td><td>${{fmt(t.duration)}}</td></tr>`).join('')}}</tbody>
-    </table>`;
+    </table></div>`;
   const au = document.getElementById('au');
   if (prevSrc) {{
     au.src = prevSrc;

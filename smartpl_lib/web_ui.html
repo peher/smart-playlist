@@ -2,7 +2,7 @@
 <html lang="fr" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1117">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -49,6 +49,8 @@ body {
   background: var(--bg);
   color: var(--text);
   line-height: 1.45;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
 }
 header {
   position: sticky; top: 0; z-index: 50;
@@ -277,7 +279,10 @@ tr:hover .row-actions .play-btn { color: var(--text); opacity: 1; }
   font-weight: 600; font-size: 0.88rem; display: none; box-shadow: var(--shadow);
 }
 .toast.err { background: var(--red); }
-.scroll-x { overflow-x: auto; }
+.scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+.pl-list-scroll { max-height: 70vh; overflow: auto; }
+.pl-charts-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; align-items: center; margin-bottom: 14px; }
+.overview-svg-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; }
 .login-overlay {
   position: fixed; inset: 0; z-index: 400;
   background: var(--bg);
@@ -478,6 +483,7 @@ input[type="text"].gsearch-input:focus { outline: none; border-color: var(--acce
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: var(--shadow); padding: 6px; display: none;
 }
+@media (min-width: 769px) { #plDetail .act-menu-drop { left: auto; right: 0; } }
 .act-menu-drop.open { display: block; }
 .player-decks { flex: 1; min-width: 220px; display: flex; align-items: center; }
 .player-decks audio { width: 100%; height: 36px; display: none; }
@@ -718,27 +724,142 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 .ac-drop.open { display: block; }
 .ac-item { padding: 7px 10px; font-size: 0.83rem; cursor: pointer; border-bottom: 1px solid var(--border); }
 .ac-item:hover { background: var(--surface2); color: var(--accent); }
-@media (max-width: 1180px) {
-  #statusPill { display: none; }
-}
 @media (max-width: 960px) {
   .artist-sidebar {
-    position: fixed; top: 0; left: 0; bottom: 0; height: 100vh; width: min(290px, 85vw);
-    z-index: 160; box-shadow: 8px 0 28px rgba(0,0,0,0.45);
+    position: fixed; top: 0; left: 0; bottom: 0; height: 100dvh; width: min(290px, 85vw);
+    z-index: 250; box-shadow: 8px 0 28px rgba(0,0,0,0.45);
   }
+  .sb-backdrop { z-index: 245; }
+  .pl-list-scroll { max-height: 36vh; }
 }
-@media (max-width: 720px) {
-  .party-main { grid-template-columns: 1fr; text-align: center; }
-  .party-cover { width: min(220px, 55vw); }
-  .eq-grid { grid-template-columns: repeat(3, 1fr); }
-  .gsearch-wrap { order: 3; max-width: 100%; flex-basis: 100%; }
-  header { padding: 8px 12px; gap: 8px; }
-  main { padding: 14px 12px 120px 12px; }
-  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+@media (max-width: 820px) {
+  .pl-charts-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 768px) {
+  header { padding: 7px 10px 6px; gap: 6px; }
+  .brand { padding: 4px 6px; font-size: 1rem; margin-right: auto; order: 2; }
+  #sidebarToggleBtn { order: 1; min-width: 34px; min-height: 34px; }
+  .header-right { display: contents; }
+  #npPill { order: 3; max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; font-size: 0.74rem; }
+  #roomsPillBtn { order: 4; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; font-size: 0.74rem; }
+  #mobileSearchBtn { display: inline-flex !important; order: 5; min-width: 34px; min-height: 34px; }
+  #headerLangSelect { order: 6; font-size: 0.74rem; padding: 4px 2px; min-height: 32px; }
+  #menuWrap { order: 7; }
+  #menuBtn { max-width: 98px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; min-height: 34px; }
+  header .gsearch-wrap { display: none; order: 8; flex: 1 1 100%; max-width: 100%; margin: 2px 0; }
+  header.search-open .gsearch-wrap { display: block; }
+  header .gsearch-drop { left: 0; right: 0; width: 100%; max-height: 62dvh; }
+  header nav {
+    order: 10; flex: 1 1 100%; width: 100%;
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    gap: 4px; padding-top: 4px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  }
+  header nav::-webkit-scrollbar { display: none; }
+  header nav button { flex-shrink: 0; white-space: nowrap; font-size: 0.82rem; padding: 6px 10px; }
+
+  main { padding: 12px 10px calc(156px + env(safe-area-inset-bottom, 0px)) 10px; }
+  .card { padding: 14px; border-radius: 12px; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; gap: 14px; }
+  .overview-svg-pair { grid-template-columns: 1fr; }
+  .canvas-wrap { height: 250px; }
   .album-grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 12px; }
-  .detail-cover { width: 120px; height: 120px; }
-  .player-bar { padding: 8px 10px; gap: 8px; }
-  .player-meta { max-width: 100%; flex: 1; }
+  .detail-hero { flex-direction: column; align-items: stretch; gap: 12px; }
+  .detail-cover { width: 144px; height: 144px; margin: 0 auto; }
+  .lib-subnav { gap: 2px 10px; }
+  .lib-tab-btn { font-size: 0.82rem; padding: 7px 2px; }
+  .quick-mix-bar { gap: 6px; margin-bottom: 12px; }
+  .mix-chip { padding: 5px 10px; font-size: 0.78rem; min-height: 32px; }
+
+  input[type="text"], input[type="number"], input[type="password"], select, textarea {
+    font-size: 16px; min-height: 38px;
+  }
+  .lang-select, select.lang-select { font-size: 0.75rem; min-height: 32px; }
+  .filter-bar input[type="text"] { min-width: 0; flex: 1 1 100%; }
+  .filter-bar select { min-width: 0; flex: 1 1 130px; }
+  .adv-filter-panel .filter-bar input[type="number"] { flex: 1 1 calc(50% - 6px); width: auto !important; min-width: 0; }
+  .adv-filter-panel .filter-bar select { flex: 1 1 100%; }
+  th, td { padding: 8px 7px; font-size: 0.82rem; }
+  .row-actions .play-btn { min-width: 30px; min-height: 30px; padding: 4px 6px; }
+  .pagination, .pager { flex-wrap: wrap; gap: 8px; }
+
+  /* Spotify-like Mobile Player Dock */
+  .player-bar {
+    display: none;
+    grid-template-columns: 42px 1fr auto;
+    grid-template-areas:
+      "cov meta main"
+      "deck deck deck"
+      "extra extra extra";
+    gap: 6px 10px;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)) 10px;
+  }
+  .player-bar.open { display: grid; }
+  .player-cover { grid-area: cov; width: 42px; height: 42px; }
+  .player-meta { grid-area: meta; min-width: 0; max-width: none; }
+  .player-controls-main { grid-area: main; gap: 4px; flex-wrap: nowrap; }
+  .player-controls-main .btn.sm { min-width: 34px; min-height: 34px; padding: 4px 8px; }
+  .player-decks { grid-area: deck; width: 100%; min-width: 0; }
+  .player-decks audio { height: 32px; }
+  .player-controls-extra {
+    grid-area: extra; width: 100%; flex-wrap: nowrap;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; gap: 5px;
+    padding-top: 2px;
+  }
+  .player-controls-extra::-webkit-scrollbar { display: none; }
+  .player-controls-extra .btn.sm { flex-shrink: 0; min-height: 32px; padding: 4px 9px; white-space: nowrap; }
+
+  /* Mobile viewport-safe popovers, drawers, modals, toast */
+  #menuDrop.open {
+    position: fixed; top: 52px; left: 10px; right: 10px; width: auto;
+    max-height: 74dvh; overflow-y: auto; z-index: 280;
+    box-shadow: 0 12px 44px rgba(0,0,0,0.65);
+  }
+  #libDiscoverMenu.open, #quickMixMorePop.open, .act-menu-drop.open {
+    position: fixed; left: 10px; right: 10px; top: auto;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    width: auto; max-width: none; max-height: 70dvh; overflow-y: auto; z-index: 280;
+    box-shadow: 0 12px 44px rgba(0,0,0,0.65);
+  }
+  .pop-card.open {
+    position: fixed; left: 10px; right: 10px; top: auto;
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+    width: auto; max-height: 62dvh; overflow-y: auto; z-index: 280;
+    box-shadow: 0 12px 44px rgba(0,0,0,0.65);
+  }
+  .lyrics-drawer, .room-drawer {
+    top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100dvh;
+    z-index: 240; border-left: none; padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .room-chat-feed { max-height: none; min-height: 180px; }
+  .modal-bg { padding: 8px; align-items: flex-end; }
+  .modal { max-height: 88dvh; padding: 14px; border-radius: 16px 16px 12px 12px; }
+  .toast {
+    left: 10px; right: 10px; bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+  }
+
+  .party-main { grid-template-columns: 1fr; text-align: center; gap: 14px; }
+  .party-inner { padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
+  .party-cover { width: min(200px, 34dvh, 58vw); }
+  .party-lyrics { max-height: 28dvh; }
+  .party-ctrl { padding: 8px 10px; gap: 8px; }
+  .eq-grid { grid-template-columns: repeat(3, 1fr); }
+  .gem-grid, .act-user-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .album-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .artist-grid { grid-template-columns: 1fr; gap: 8px; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi .val { font-size: 1.25rem; }
+  .act-metrics { grid-template-columns: repeat(2, 1fr); }
+  .bar-row { grid-template-columns: minmax(82px, 106px) 1fr auto; gap: 6px; font-size: 0.79rem; }
+  .form-grid { grid-template-columns: 1fr; }
+  .login-card { padding: 20px 16px; }
+  #npPill, #roomsPillBtn { max-width: 68px; }
+  #menuBtn { max-width: 78px; }
+  .gsearch-row { gap: 6px; padding: 6px 4px; }
+  .gsearch-row .play-btn { min-width: 24px; padding: 3px 4px; }
 }
 .lang-select {
   background: transparent; border: 1px solid transparent; color: var(--muted);
@@ -794,6 +915,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
       <input type="text" class="gsearch-input" id="globalSearchInput" placeholder="Rechercher… (/)" autocomplete="off">
       <div class="gsearch-drop" id="globalSearchDrop"></div>
     </div>
+    <button class="btn sm mobile-search-btn" id="mobileSearchBtn" type="button" title="Rechercher… (/)" style="display:none">🔍</button>
     <button class="np-pill" id="npPill" title="Voir qui écoute quoi en ce moment"><span class="np-dot"></span><span id="npPillTxt">En écoute</span></button>
     <button class="room-pill" id="roomsPillBtn" title="Salons d'écoute commune &amp; diffusion en direct">📻 <span id="roomsPillTxt">Salons</span><span class="room-unread" id="roomsUnread" style="display:none">0</span></button>
     <select class="lang-select" id="headerLangSelect" data-lang-select title="Changer de langue" aria-label="Changer de langue" onchange="window.I18N && I18N.setLang(this.value)">
@@ -886,7 +1008,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 
       <div class="card">
         <h2>Roue de Camelot (Tonalités v2) &amp; Profil radar</h2>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center">
+        <div class="overview-svg-pair">
           <div id="camelotSvg" style="text-align:center"></div>
           <div id="radarSvg" style="text-align:center"></div>
         </div>
@@ -1058,7 +1180,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
             <option value="tracks_desc">Nb titres ↓</option>
           </select>
         </div>
-        <div id="plList" style="max-height:70vh;overflow:auto"></div>
+        <div id="plList" class="pl-list-scroll"></div>
       </div>
       <div class="card" id="plDetail">
         <div style="color:var(--muted);padding:30px;text-align:center">Sélectionnez une playlist à gauche pour voir sa courbe BPM/énergie, son profil acoustique et ses pistes.</div>
@@ -1198,18 +1320,18 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     <div class="player-title" id="playerTitle">—</div>
     <div class="player-sub" id="playerSub">—</div>
   </div>
-  <div class="player-controls">
+  <div class="player-controls player-controls-main">
     <button class="btn sm" id="plPrevBtn" title="Morceau précédent (Shift+←)">⏮</button>
     <button class="btn sm primary" id="plPlayPauseBtn" title="Lecture / Pause (Espace)">▶</button>
     <button class="btn sm" id="plNextBtn" title="Morceau suivant (Shift+→)">⏭</button>
-    <button class="btn sm" id="plShuffleBtn" title="Lecture aléatoire dans la file">🔀</button>
-    <button class="btn sm" id="plAutoDjBtn" title="Radio infinie (Auto-DJ : enchaîne automatiquement des titres similaires)">∞</button>
   </div>
   <div class="player-decks">
     <audio id="audioEl" class="active-deck" controls preload="metadata"></audio>
     <audio id="audioElB" controls preload="metadata"></audio>
   </div>
-  <div class="player-controls">
+  <div class="player-controls player-controls-extra">
+    <button class="btn sm" id="plShuffleBtn" title="Lecture aléatoire dans la file">🔀</button>
+    <button class="btn sm" id="plAutoDjBtn" title="Radio infinie (Auto-DJ : enchaîne automatiquement des titres similaires)">∞</button>
     <button class="btn sm" id="plFavBtn" title="Ajouter / retirer des favoris" style="display:none">♡</button>
     <button class="btn sm" id="plLyricsBtn" title="Afficher les paroles">🎤</button>
     <button class="btn sm" id="plBroadcastBtn" title="Diffuser mon écoute en direct (les autres peuvent rejoindre sans modifier)">📡</button>
@@ -2443,9 +2565,28 @@ $('#menuBtn').addEventListener('click', ev => {
   ev.stopPropagation();
   $('#menuDrop').classList.toggle('open');
 });
+if ($('#mobileSearchBtn')) {
+  $('#mobileSearchBtn').addEventListener('click', ev => {
+    ev.stopPropagation();
+    const hdr = $('header');
+    if (!hdr) return;
+    const opening = !hdr.classList.contains('search-open');
+    hdr.classList.toggle('search-open', opening);
+    if (opening) {
+      $('#globalSearchInput').focus();
+      $('#globalSearchInput').select();
+    } else {
+      $('#globalSearchDrop').classList.remove('open');
+    }
+  });
+}
 document.addEventListener('click', ev => {
   if (!$('#menuWrap').contains(ev.target)) closeHeaderMenu();
-  if (!$('#globalSearchWrap').contains(ev.target)) $('#globalSearchDrop').classList.remove('open');
+  if (!$('#globalSearchWrap').contains(ev.target) && !($('#mobileSearchBtn') && $('#mobileSearchBtn').contains(ev.target))) {
+    $('#globalSearchDrop').classList.remove('open');
+    const hdr = $('header');
+    if (hdr && window.innerWidth <= 768 && !$('#globalSearchInput').value.trim()) hdr.classList.remove('search-open');
+  }
   if ($('#audioOptsWrap') && !$('#audioOptsWrap').contains(ev.target)) $('#audioOptsPop').classList.remove('open');
   if ($('#libDiscoverWrap') && !$('#libDiscoverWrap').contains(ev.target)) $('#libDiscoverMenu').classList.remove('open');
   if ($('#quickMixMoreWrap') && !$('#quickMixMoreWrap').contains(ev.target)) $('#quickMixMorePop').classList.remove('open');
@@ -2478,6 +2619,8 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') {
     if (STATE.partyOpen && typeof closePartyMode === 'function') closePartyMode();
     closeHeaderMenu();
+    const hdr = $('header');
+    if (hdr) hdr.classList.remove('search-open');
     $('#globalSearchDrop').classList.remove('open');
     $('#audioOptsPop').classList.remove('open');
     if ($('#libDiscoverMenu')) $('#libDiscoverMenu').classList.remove('open');
@@ -3005,7 +3148,13 @@ function renderPlaylistList() {
       <div class="pl-meta">${metaTxt}</div>
     </div>`;
   }).join('') || '<div style="color:var(--muted)">Aucune playlist</div>';
-  $$('#plList .pl-item').forEach(el => el.addEventListener('click', () => selectPlaylist(Number(el.dataset.id))));
+  $$('#plList .pl-item').forEach(el => el.addEventListener('click', () => {
+    selectPlaylist(Number(el.dataset.id)).then(() => {
+      if (window.innerWidth <= 960 && $('#plDetail')) {
+        $('#plDetail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }));
 }
 $('#plFilter').addEventListener('input', renderPlaylistList);
 $('#plSort').addEventListener('change', renderPlaylistList);
@@ -3087,7 +3236,7 @@ async function selectPlaylist(id) {
         </div>
       </div>
     </div>
-    <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:center;margin-bottom:14px">
+    <div class="pl-charts-grid">
       <div>
         <div style="font-size:0.82rem;font-weight:600;margin-bottom:4px">Courbe de progression (Énergie &amp; BPM)</div>
         ${renderFlowChart(d.tracks)}
@@ -4440,11 +4589,13 @@ async function runGlobalSearch(q) {
 
 function jumpToArtist(artEnc) {
   $('#globalSearchDrop').classList.remove('open');
+  const hdr = $('header'); if (hdr) hdr.classList.remove('search-open');
   activateTab('library');
   openArtistDetail(decodeURIComponent(artEnc));
 }
 function jumpToAlbum(artEnc, albEnc) {
   $('#globalSearchDrop').classList.remove('open');
+  const hdr = $('header'); if (hdr) hdr.classList.remove('search-open');
   activateTab('library');
   openAlbumDetail(decodeURIComponent(artEnc), decodeURIComponent(albEnc));
 }
