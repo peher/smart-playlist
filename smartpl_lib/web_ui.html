@@ -427,6 +427,8 @@ input[type="text"].gsearch-input:focus { outline: none; border-color: var(--acce
   display: inline-flex; align-items: center; gap: 5px; transition: border-color 0.12s, background 0.12s;
 }
 .mix-chip:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.mix-chip.primary-chip { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.mix-chip.primary-chip:hover { filter: brightness(1.1); color: #fff; background: var(--accent); }
 .player-decks { flex: 1; min-width: 220px; display: flex; align-items: center; }
 .player-decks audio { width: 100%; height: 36px; display: none; }
 .player-decks audio.active-deck { display: block; }
@@ -641,6 +643,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   #statusPill { display: none; }
 }
 @media (max-width: 960px) {
+  .rnd-lbl { display: none; }
   .artist-sidebar {
     position: fixed; top: 0; left: 0; bottom: 0; height: 100vh; width: min(290px, 85vw);
     z-index: 160; box-shadow: 8px 0 28px rgba(0,0,0,0.45);
@@ -706,6 +709,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     <button data-tab="playlists">Playlists</button>
     <button data-tab="generator">Générateur</button>
   </nav>
+  <button class="btn sm primary" id="randomPlayBtn" onclick="startRandomPlay()" title="Lancer une lecture aléatoire dans toute la bibliothèque">🔀 <span class="rnd-lbl">Aléatoire</span></button>
   <div class="header-right">
     <div class="gsearch-wrap" id="globalSearchWrap">
       <span class="gsearch-ico">🔍</span>
@@ -840,6 +844,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
       </div>
       <div class="quick-mix-bar" id="quickMixBar">
         <span class="quick-mix-lbl">Mix 1 clic :</span>
+        <button class="mix-chip primary-chip" onclick="startRandomPlay()" title="Lancer 50 titres au hasard dans toute la bibliothèque">🔀 Lecture aléatoire</button>
         <button class="mix-chip" onclick="startQuickMix('calme')">🌙 Calme</button>
         <button class="mix-chip" onclick="startQuickMix('energique')">⚡ Énergique</button>
         <button class="mix-chip" onclick="startQuickMix('soiree')">🎉 Soirée</button>
@@ -4204,6 +4209,29 @@ function jumpToAlbum(artEnc, albEnc) {
 }
 
 // --- 1-Click Quick Mixes ---
+let _randomPlayBusy = false;
+async function startRandomPlay() {
+  if (_randomPlayBusy) return;
+  _randomPlayBusy = true;
+  const btn = $('#randomPlayBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api('/api/quick-mix?kind=random&count=50');
+    const trs = data.tracks || [];
+    if (!trs.length) {
+      toast('Aucun titre disponible pour « Lecture aléatoire ».', true);
+      return;
+    }
+    playQueue(trs, 0);
+    toast(`🔀 Lecture aléatoire (${trs.length} titres)`);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    _randomPlayBusy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function startQuickMix(kind) {
   try {
     const data = await api(`/api/quick-mix?kind=${encodeURIComponent(kind)}&count=25`);

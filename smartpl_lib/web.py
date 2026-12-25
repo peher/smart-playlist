@@ -1223,7 +1223,28 @@ def _query_quick_mix(
 ) -> Dict[str, Any]:
     """Generate an instant 1-click mix from the Bibliothèque header."""
     clean_kind = (kind or "").strip().lower()
-    count = min(60, max(5, int(count or 25)))
+    count = min(100, max(5, int(count or 25)))
+    if clean_kind == "random":
+        sample_limit = min(300, max(count * 3, count))
+        rows = conn.execute("SELECT * FROM tracks ORDER BY RANDOM() LIMIT ?", (sample_limit,)).fetchall()
+        pool = [_row_to_track(r) for r in rows]
+        selected: List[Track] = []
+        overflow: List[Track] = []
+        seen_artists: Dict[str, int] = {}
+        for tr in pool:
+            art_key = (tr.artist or "").strip().lower()
+            if not art_key or seen_artists.get(art_key, 0) < 1:
+                selected.append(tr)
+                if art_key:
+                    seen_artists[art_key] = seen_artists.get(art_key, 0) + 1
+                if len(selected) >= count:
+                    break
+            else:
+                overflow.append(tr)
+        if len(selected) < count and overflow:
+            selected.extend(overflow[: count - len(selected)])
+        return {"kind": "random", "label": "Lecture aléatoire", "tracks": [_track_to_dict(t) for t in selected]}
+
     if clean_kind in MOODS:
         pool = analyzed_tracks if analyzed_tracks is not None else load_tracks(conn, analyzed_only=True)
         tracks = generate_mood_playlist(

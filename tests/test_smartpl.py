@@ -756,9 +756,11 @@ def main() -> None:
             assert len(rad_res["tracks"]) == 2 and all(t["path"] != gm_path for t in rad_res["tracks"]), rad_res
 
             # 1-Click Quick Mixes
-            for mk in ("calme", "energique", "favorites", "forgotten", "recent_added"):
+            for mk in ("random", "calme", "energique", "favorites", "forgotten", "recent_added"):
                 qm = json.loads(op_alice.open(f"{burl}/api/quick-mix?kind={mk}&count=5").read().decode("utf-8"))
                 assert "tracks" in qm and len(qm["tracks"]) >= 1, (mk, qm)
+            qm_rnd50 = json.loads(op_alice.open(f"{burl}/api/quick-mix?kind=random&count=50").read().decode("utf-8"))
+            assert qm_rnd50["kind"] == "random" and len(qm_rnd50["tracks"]) >= 1, qm_rnd50
 
             # Smart Playlist (dynamic rules + live evaluation + ZIP download + reject static add)
             sm_pl = json.loads(op_alice.open(urllib.request.Request(
