@@ -629,6 +629,35 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   font-size: 2.2rem; font-weight: 800; background: linear-gradient(135deg, var(--accent), var(--accent2));
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
+.act-user-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.act-user-card {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 12px;
+  padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.14s;
+}
+.act-user-card:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.act-user-card.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface2)); }
+.act-user-head { display: flex; align-items: center; gap: 10px; }
+.act-avatar {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff;
+  font-weight: 800; font-size: 1rem; display: flex; align-items: center; justify-content: center;
+}
+.act-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.act-metric {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 7px; text-align: center;
+}
+.act-metric .m-val { font-size: 0.95rem; font-weight: 700; color: var(--text); }
+.act-metric .m-lbl { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
+.act-last-play {
+  display: flex; align-items: center; gap: 8px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 0.8rem;
+}
+.act-last-cov {
+  width: 32px; height: 32px; border-radius: 6px; background: var(--bg); overflow: hidden;
+  flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.85rem;
+}
+.act-last-cov img { width: 100%; height: 100%; object-fit: cover; }
 .quiz-timer-bar { height: 10px; background: var(--surface2); border-radius: 999px; overflow: hidden; margin: 10px 0; border: 1px solid var(--border); }
 .quiz-timer-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--accent), var(--orange)); transition: width 0.25s linear; }
 .ac-wrap { position: relative; }
@@ -643,7 +672,6 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   #statusPill { display: none; }
 }
 @media (max-width: 960px) {
-  .rnd-lbl { display: none; }
   .artist-sidebar {
     position: fixed; top: 0; left: 0; bottom: 0; height: 100vh; width: min(290px, 85vw);
     z-index: 160; box-shadow: 8px 0 28px rgba(0,0,0,0.45);
@@ -708,8 +736,8 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
     <button data-tab="overview">Tableau de bord</button>
     <button data-tab="playlists">Playlists</button>
     <button data-tab="generator">Générateur</button>
+    <button data-tab="activity">Écoutes</button>
   </nav>
-  <button class="btn sm primary" id="randomPlayBtn" onclick="startRandomPlay()" title="Lancer une lecture aléatoire dans toute la bibliothèque">🔀 <span class="rnd-lbl">Aléatoire</span></button>
   <div class="header-right">
     <div class="gsearch-wrap" id="globalSearchWrap">
       <span class="gsearch-ico">🔍</span>
@@ -835,6 +863,7 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
         <button class="btn sm active" data-libview="albums">Albums</button>
         <button class="btn sm" data-libview="artists">Artistes</button>
         <button class="btn sm" data-libview="starred">Favoris ♥</button>
+        <button class="btn sm" data-libview="new_albums">Nouveaux albums</button>
         <button class="btn sm" data-libview="recent">Écoutés récemment</button>
         <button class="btn sm" data-libview="stats">Mes stats ✨</button>
         <button class="btn sm" data-libview="gems">Pépites 📌</button>
@@ -1081,6 +1110,11 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 
     <div class="card" id="genResultCard" style="display:none"></div>
   </section>
+
+  <!-- TAB 5: COMMUNITY ACTIVITY & USER STATS -->
+  <section id="tab-activity" class="tab">
+    <div id="activityRoot"><div class="card" style="color:var(--muted);padding:28px;text-align:center">Chargement de l'activité et des statistiques…</div></div>
+  </section>
 </main>
 </div>
 
@@ -1198,6 +1232,9 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 <div class="modal-bg" id="playsModalBg">
   <div class="modal" id="playsModal" style="max-width:980px"></div>
 </div>
+<div class="modal-bg" id="userStatsModalBg">
+  <div class="modal" id="userStatsModal" style="max-width:960px"></div>
+</div>
 <div class="modal-bg" id="eqModalBg">
   <div class="modal" id="eqModal" style="max-width:600px"></div>
 </div>
@@ -1282,6 +1319,7 @@ function activateTab(tabName) {
   if (tabName === 'library' && !STATE.libLoaded) openLibraryView(STATE.libView || 'albums');
   if (tabName === 'explorer' && !$('#exBody').children.length) loadTracks();
   if (tabName === 'playlists') loadPlaylists();
+  if (tabName === 'activity') loadActivityTab(STATE.actPage || 1);
 }
 function navToArtist(artEnc) {
   const artist = decodeURIComponent(artEnc || '');
@@ -3600,6 +3638,9 @@ STATE.libAlbumsPage = 1;
 STATE.libAlbumsSort = 'random';
 STATE.libAlbumsQ = '';
 STATE.libAlbumsGenre = '';
+STATE.libNewAlbumsPage = 1;
+STATE.libNewAlbumsQ = '';
+STATE.libNewAlbumsGenre = '';
 STATE.libArtistsPage = 1;
 STATE.libArtistsQ = '';
 STATE.libArtistsLetter = '';
@@ -3620,6 +3661,7 @@ function openLibraryView(view) {
   if (view === 'albums') loadLibraryAlbums(1);
   else if (view === 'artists') loadLibraryArtists(1);
   else if (view === 'starred') loadLibraryStarred();
+  else if (view === 'new_albums') loadLibraryNewAlbums(1);
   else if (view === 'recent') loadLibraryRecent();
   else if (view === 'stats') loadLibraryStats(STATE.statsPeriod || 'all');
   else if (view === 'gems') loadLibraryGems();
@@ -3633,7 +3675,7 @@ function closeLibraryDetail() {
   $('#quickMixBar').style.display = '';
   $('#libToolbar').style.display = '';
   $('#libContent').style.display = '';
-  if (STATE.libView === 'albums' || STATE.libView === 'artists') $('#libPager').style.display = '';
+  if (STATE.libView === 'albums' || STATE.libView === 'new_albums' || STATE.libView === 'artists') $('#libPager').style.display = '';
 }
 
 function albumCardHtml(a) {
@@ -3713,6 +3755,48 @@ async function loadLibraryAlbums(page = 1) {
     <div style="display:flex;gap:6px">
       <button class="btn sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadLibraryAlbums(${data.page - 1})">← Précédent</button>
       <button class="btn sm" ${data.page >= data.pages ? 'disabled' : ''} onclick="loadLibraryAlbums(${data.page + 1})">Suivant →</button>
+    </div>`;
+}
+
+async function loadLibraryNewAlbums(page = 1) {
+  STATE.libNewAlbumsPage = page;
+  const genres = (STATE.meta && STATE.meta.genres) || (STATE.overview && STATE.overview.genres) || [];
+  $('#libToolbar').innerHTML = `
+    <div class="filter-bar">
+      <input type="text" id="libNewAlbQ" value="${esc(STATE.libNewAlbumsQ)}" placeholder="Rechercher un album ou un artiste…">
+      <select id="libNewAlbGenre">
+        <option value="">Tous les genres</option>
+        ${genres.map(g => `<option value="${esc(g)}" ${g === STATE.libNewAlbumsGenre ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+      </select>
+      <button class="btn primary sm" id="libNewAlbGo">Filtrer</button>
+    </div>`;
+  const run = () => {
+    STATE.libNewAlbumsQ = $('#libNewAlbQ').value.trim();
+    STATE.libNewAlbumsGenre = $('#libNewAlbGenre').value;
+    loadLibraryNewAlbums(1);
+  };
+  $('#libNewAlbGo').addEventListener('click', run);
+  $('#libNewAlbGenre').addEventListener('change', run);
+  $('#libNewAlbQ').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+
+  const qs = new URLSearchParams({
+    q: STATE.libNewAlbumsQ,
+    genre: STATE.libNewAlbumsGenre,
+    sort: 'recent',
+    page: String(page),
+    per_page: '48',
+  });
+  const data = await api(`/api/albums?${qs}`);
+  $('#libContent').innerHTML = data.albums.length
+    ? `<div class="album-grid">${data.albums.map(albumCardHtml).join('')}</div>`
+    : '<div style="color:var(--muted);padding:30px;text-align:center">Aucun album trouvé.</div>';
+  const pager = $('#libPager');
+  pager.style.display = 'flex';
+  pager.innerHTML = `
+    <span style="color:var(--muted);font-size:0.84rem">${data.total.toLocaleString(i18nLocale())} albums — page ${data.page}/${data.pages}</span>
+    <div style="display:flex;gap:6px">
+      <button class="btn sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadLibraryNewAlbums(${data.page - 1})">← Précédent</button>
+      <button class="btn sm" ${data.page >= data.pages ? 'disabled' : ''} onclick="loadLibraryNewAlbums(${data.page + 1})">Suivant →</button>
     </div>`;
 }
 
@@ -4213,8 +4297,6 @@ let _randomPlayBusy = false;
 async function startRandomPlay() {
   if (_randomPlayBusy) return;
   _randomPlayBusy = true;
-  const btn = $('#randomPlayBtn');
-  if (btn) btn.disabled = true;
   try {
     const data = await api('/api/quick-mix?kind=random&count=50');
     const trs = data.tracks || [];
@@ -4228,7 +4310,6 @@ async function startRandomPlay() {
     toast(e.message, true);
   } finally {
     _randomPlayBusy = false;
-    if (btn) btn.disabled = false;
   }
 }
 
@@ -4313,6 +4394,15 @@ function applyHashRoute() {
   if (parts[0] === 'stats') {
     activateTab('library');
     openLibraryView('stats');
+    return true;
+  }
+  if (parts[0] === 'activity') {
+    activateTab('activity');
+    return true;
+  }
+  if (parts[0] === 'new-albums') {
+    activateTab('library');
+    openLibraryView('new_albums');
     return true;
   }
   if (parts[0] === 'room' && parts[1]) {
@@ -4432,6 +4522,334 @@ async function loadLibraryStats(period = 'all') {
     $('#libContent').innerHTML = `<div style="color:var(--red)">${esc(e.message)}</div>`;
   }
 }
+
+// --- Community Activity & Multi-User Statistics ---
+STATE.actPeriod = 'all';
+STATE.actUser = '';
+STATE.actQ = '';
+STATE.actPage = 1;
+STATE.actTracks = [];
+STATE.actTopTracks = [];
+STATE.actLastTracks = {};
+STATE.userStatsModalTracks = [];
+
+function _fmtActAgo(ts) {
+  if (!ts) return 'Jamais';
+  const sec = Math.max(0, Math.round(Date.now() / 1000 - ts));
+  if (sec < 60) return 'à l\'instant';
+  if (sec < 3600) return `il y a ${Math.floor(sec / 60)} min`;
+  if (sec < 86400) return `il y a ${Math.floor(sec / 3600)} h`;
+  return new Date(ts * 1000).toLocaleDateString(i18nLocale(), { day: '2-digit', month: '2-digit', year: '2-digit' });
+}
+
+async function loadActivityTab(page = 1, scrollToFeed = false) {
+  STATE.actPage = page;
+  const root = $('#activityRoot');
+  if (!root) return;
+  try {
+    const qs = new URLSearchParams({
+      period: STATE.actPeriod || 'all',
+      user: STATE.actUser || '',
+      q: STATE.actQ || '',
+      page: String(page),
+      per_page: '50',
+    });
+    const data = await api(`/api/activity?${qs}`);
+    const sum = data.summary || {};
+    const usersStats = data.users_stats || [];
+    STATE.actTracks = (data.entries || []).map(e => e.track);
+    STATE.actTopTracks = sum.top_tracks || [];
+    STATE.actLastTracks = {};
+
+    const periods = [
+      ['week', '7 derniers jours'],
+      ['month', '30 derniers jours'],
+      ['year', 'Cette année'],
+      ['all', 'Depuis toujours'],
+    ];
+
+    const maxUserPlays = Math.max(1, ...usersStats.map(u => u.total_plays || 0));
+    const userBarsHtml = usersStats.length
+      ? usersStats.map(u => {
+          const pct = sum.total_plays ? Math.round((u.total_plays * 100) / sum.total_plays) : 0;
+          const active = STATE.actUser.toLowerCase() === u.username.toLowerCase();
+          return `<div class="bar-row" style="cursor:pointer" onclick="toggleActivityUserFilter('${encArg(u.username)}')" title="Filtrer le journal sur ${esc(u.display_name || u.username)}">
+            <div class="bar-name" data-no-i18n style="${active ? 'color:var(--accent);font-weight:700' : ''}">${esc(u.display_name || u.username)}</div>
+            <div class="bar-bg"><div class="bar-fg" style="width:${((u.total_plays || 0) * 100 / maxUserPlays).toFixed(1)}%"></div></div>
+            <div class="bar-cnt" style="width:auto;min-width:74px">${u.total_plays.toLocaleString(i18nLocale())} (${pct}%)</div>
+          </div>`;
+        }).join('')
+      : '<div style="color:var(--muted);font-size:0.84rem">Aucune écoute sur cette période.</div>';
+
+    const topTracksHtml = STATE.actTopTracks.length
+      ? `<div class="scroll-x"><table>
+          <thead><tr><th></th><th>Artiste</th><th>Titre</th><th class="num">Écoutes</th></tr></thead>
+          <tbody>${STATE.actTopTracks.map((t, i) => `<tr data-path="${esc(t.path)}">
+            <td><span class="row-actions">
+              <button class="btn sm play-btn" onclick="playQueue(STATE.actTopTracks, ${i})" title="Écouter">▶</button>
+              ${trackFavBtn(t)}
+            </span></td>
+            <td><b>${artistLink(t.artist)}</b></td>
+            <td>${esc(t.title)}</td>
+            <td class="num"><b>${t.plays}</b> <span style="color:var(--muted);font-size:0.74rem">(${t.listeners} 👤)</span></td>
+          </tr>`).join('')}</tbody>
+        </table></div>`
+      : '<div style="color:var(--muted);font-size:0.84rem;padding:12px 0">Aucun titre écouté sur cette période.</div>';
+
+    const userCardsHtml = usersStats.length
+      ? usersStats.map((u, idx) => {
+          const unameEnc = encArg(u.username);
+          const isSelected = STATE.actUser.toLowerCase() === u.username.toLowerCase();
+          const initial = ((u.display_name || u.username || '?').trim()[0] || '?').toUpperCase();
+          if (u.last_track) STATE.actLastTracks[idx] = u.last_track;
+          const clientsHtml = (u.clients || []).slice(0, 3).map(c =>
+            `<span class="badge ${c.client === 'Web' ? 'maj' : 'min'}" data-no-i18n>${esc(c.client)} (${c.count})</span>`
+          ).join(' ');
+          const topArtHtml = (u.top_artists || []).length
+            ? u.top_artists.map(a => `${artistLink(a.artist)} <span style="color:var(--muted)">(${a.plays})</span>`).join(' · ')
+            : '<span style="color:var(--muted)">—</span>';
+          const topGenHtml = (u.top_genres || []).length
+            ? u.top_genres.map(g => `<span class="badge" data-no-i18n>${esc(g.genre)}</span>`).join(' ')
+            : '';
+          const lastHtml = u.last_track
+            ? `<div class="act-last-play">
+                <div class="act-last-cov"><img src="/api/cover?path=${encodeURIComponent(u.last_track.path)}&size=80" loading="lazy" alt="" onerror="this.remove()"></div>
+                <div style="min-width:0;flex:1">
+                  <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" data-no-i18n title="${esc(u.last_track.title)}">${esc(u.last_track.title)}</div>
+                  <div style="font-size:0.74rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${artistLink(u.last_track.artist)} • ${_fmtActAgo(u.last_played_at)}</div>
+                </div>
+                <button class="btn sm play-btn" onclick="playQueue([STATE.actLastTracks[${idx}]], 0)" title="Écouter">▶</button>
+              </div>`
+            : `<div style="font-size:0.78rem;color:var(--muted)">Aucune écoute enregistrée.</div>`;
+          return `<div class="act-user-card ${isSelected ? 'selected' : ''}">
+            <div class="act-user-head">
+              <div class="act-avatar" data-no-i18n>${esc(initial)}</div>
+              <div style="min-width:0;flex:1">
+                <div style="font-weight:700;font-size:0.96rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" data-no-i18n>${esc(u.display_name || u.username)}</div>
+                <div style="font-size:0.74rem;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  <span data-no-i18n>@${esc(u.username)}</span>
+                  <span>• ${u.plays_7d} / 7j</span>
+                  ${u.avg_bpm ? `<span>• ${u.avg_bpm} BPM</span>` : ''}
+                </div>
+              </div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${clientsHtml}</div>
+            </div>
+            <div class="act-metrics">
+              <div class="act-metric"><div class="m-val">${u.total_plays.toLocaleString(i18nLocale())}</div><div class="m-lbl">Écoutes</div></div>
+              <div class="act-metric"><div class="m-val">${fmtDur(u.total_duration)}</div><div class="m-lbl">Durée</div></div>
+              <div class="act-metric"><div class="m-val">${u.unique_tracks.toLocaleString(i18nLocale())}</div><div class="m-lbl">Titres</div></div>
+              <div class="act-metric"><div class="m-val">${u.unique_artists.toLocaleString(i18nLocale())}</div><div class="m-lbl">Artistes</div></div>
+            </div>
+            <div style="font-size:0.8rem;line-height:1.45">
+              <span style="color:var(--muted)">Top artistes :</span> ${topArtHtml}
+            </div>
+            ${topGenHtml ? `<div style="display:flex;gap:4px;flex-wrap:wrap">${topGenHtml}</div>` : ''}
+            ${lastHtml}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:auto">
+              <button class="btn sm ${isSelected ? 'primary' : ''}" onclick="toggleActivityUserFilter('${unameEnc}', true)">${isSelected ? '✓ Filtre actif' : '🔍 Voir ses écoutes'}</button>
+              <button class="btn sm" onclick="openUserStatsModal(decodeURIComponent('${unameEnc}'), '${STATE.actPeriod}')">✨ Profil détaillé</button>
+            </div>
+          </div>`;
+        }).join('')
+      : '<div style="color:var(--muted);padding:20px;text-align:center">Aucun utilisateur enregistré.</div>';
+
+    const rowsHtml = (data.entries || []).map((e, i) => {
+      const t = e.track;
+      const dt = new Date(e.played_at * 1000).toLocaleString(i18nLocale(), {
+        day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit',
+      });
+      const src = e.client || 'Web';
+      const unameEnc = encArg(e.username);
+      return `<tr data-path="${esc(t.path)}">
+        <td><span class="row-actions">
+          <button class="btn sm play-btn" onclick="playQueue(STATE.actTracks, ${i})" title="Écouter">▶</button>
+          <button class="btn sm play-btn" onclick="playNext(STATE.actTracks[${i}])" title="Lire ensuite">⤵</button>
+          ${trackFavBtn(t)}${trackShareBtn(t)}
+        </span></td>
+        <td style="white-space:nowrap;font-size:0.8rem;color:var(--muted)">${esc(dt)}</td>
+        <td><a class="meta-link" data-no-i18n href="#activity" onclick="event.preventDefault();toggleActivityUserFilter('${unameEnc}')" title="Filtrer par cet utilisateur"><b>${esc(e.display_name || e.username)}</b></a></td>
+        <td><span class="badge ${src === 'Web' ? 'maj' : 'min'}" data-no-i18n>${esc(src)}</span></td>
+        <td><b>${artistLink(t.artist)}</b></td>
+        <td>${esc(t.title)}</td>
+        <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">Aucune écoute enregistrée pour ce filtre.</td></tr>';
+
+    const allUsers = data.users || [];
+    root.innerHTML = `
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <h2 style="margin:0">🎧 Écoutes &amp; Statistiques des utilisateurs</h2>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            ${periods.map(([k, lbl]) => `<button class="btn sm ${STATE.actPeriod === k ? 'primary' : ''}" onclick="STATE.actPeriod='${k}';loadActivityTab(1)">${lbl}</button>`).join('')}
+            <button class="btn sm" onclick="loadActivityTab(${data.page})" title="Actualiser">↻</button>
+          </div>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:0">
+          <div class="card kpi"><div class="label">Écoutes totales</div><div class="val">${(sum.total_plays || 0).toLocaleString(i18nLocale())}</div><div class="sub">sur la période</div></div>
+          <div class="card kpi"><div class="label">Temps d'écoute</div><div class="val">${fmtDur(sum.total_duration || 0)}</div><div class="sub">${Math.round((sum.total_duration || 0) / 60).toLocaleString(i18nLocale())} minutes cumulées</div></div>
+          <div class="card kpi"><div class="label">Utilisateurs actifs</div><div class="val">${sum.active_users || 0} / ${sum.registered_users || 0}</div><div class="sub">auditeurs sur la période</div></div>
+          <div class="card kpi"><div class="label">Titres uniques</div><div class="val">${(sum.unique_tracks || 0).toLocaleString(i18nLocale())}</div><div class="sub">${(sum.unique_artists || 0).toLocaleString(i18nLocale())} artistes distincts</div></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Comparatif par utilisateur</h2>
+          <div class="bar-list">${userBarsHtml}</div>
+        </div>
+        <div class="card">
+          <h2>Top titres de la communauté</h2>
+          ${topTracksHtml}
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h2>Statistiques par utilisateur</h2>
+        <div class="act-user-grid">${userCardsHtml}</div>
+      </div>
+
+      <div class="card" id="activityFeedCard">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <h2 style="margin:0">Qui a écouté quoi (${data.total.toLocaleString(i18nLocale())})</h2>
+          ${STATE.actUser ? `<button class="btn sm" onclick="STATE.actUser='';loadActivityTab(1)">✕ Tous les utilisateurs</button>` : ''}
+        </div>
+        <div class="filter-bar" style="margin-bottom:10px">
+          <select id="actUserSel">
+            <option value="">Tous les utilisateurs</option>
+            ${allUsers.map(u => `<option value="${esc(u.username)}" ${u.username.toLowerCase() === STATE.actUser.toLowerCase() ? 'selected' : ''}>${esc(u.display_name || u.username)}</option>`).join('')}
+          </select>
+          <input type="text" id="actQInput" value="${esc(STATE.actQ)}" placeholder="Filtrer artiste, titre, album, client…">
+          <button class="btn sm primary" id="actGoBtn">Filtrer</button>
+          <button class="btn sm" id="actResetBtn">Réinitialiser</button>
+        </div>
+        <div class="scroll-x"><table>
+          <thead><tr><th style="width:116px"></th><th>Date</th><th>Utilisateur</th><th>Source</th><th>Artiste</th><th>Titre</th><th>Album</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table></div>
+        <div class="pager" style="margin-top:10px">
+          <span style="color:var(--muted);font-size:0.82rem">Page ${data.page} / ${data.pages}</span>
+          <div style="display:flex;gap:6px">
+            <button class="btn sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadActivityTab(${data.page - 1}, true)">← Précédent</button>
+            <button class="btn sm" ${data.page >= data.pages ? 'disabled' : ''} onclick="loadActivityTab(${data.page + 1}, true)">Suivant →</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const runFeed = () => {
+      STATE.actUser = $('#actUserSel').value;
+      STATE.actQ = $('#actQInput').value.trim();
+      loadActivityTab(1);
+    };
+    $('#actGoBtn').addEventListener('click', runFeed);
+    $('#actUserSel').addEventListener('change', runFeed);
+    $('#actQInput').addEventListener('keydown', e => { if (e.key === 'Enter') runFeed(); });
+    $('#actResetBtn').addEventListener('click', () => { STATE.actUser = ''; STATE.actQ = ''; loadActivityTab(1); });
+    highlightPlayingRows();
+    if (scrollToFeed) {
+      const feed = $('#activityFeedCard');
+      if (feed) feed.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  } catch (e) {
+    root.innerHTML = `<div class="card" style="color:var(--red);padding:20px">${esc(e.message)}</div>`;
+  }
+}
+
+function toggleActivityUserFilter(unameEnc, scrollToFeed = false) {
+  const u = decodeURIComponent(unameEnc || '');
+  STATE.actUser = (STATE.actUser.toLowerCase() === u.toLowerCase()) ? '' : u;
+  loadActivityTab(1, scrollToFeed);
+}
+
+async function openUserStatsModal(username, period = 'all') {
+  const bg = $('#userStatsModalBg');
+  const box = $('#userStatsModal');
+  bg.classList.add('open');
+  box.innerHTML = '<div style="padding:28px;text-align:center;color:var(--muted)">Calcul du profil d\'écoute…</div>';
+  try {
+    const data = await api(`/api/stats/personal?user=${encodeURIComponent(username)}&period=${encodeURIComponent(period)}`);
+    STATE.userStatsModalTracks = data.top_tracks || [];
+    const who = (data.user && (data.user.display_name || data.user.username)) || username;
+    const unameEnc = encArg(username);
+    const periods = [
+      ['week', '7 derniers jours'],
+      ['month', '30 derniers jours'],
+      ['year', 'Cette année'],
+      ['all', 'Depuis toujours'],
+    ];
+    const pr = data.profile || {};
+    const maxG = Math.max(1, ...(data.top_genres || []).map(g => g.count));
+    const topArtHtml = (data.top_artists || []).slice(0, 8).map((a, i) => `
+      <div class="artist-card" onclick="$('#userStatsModalBg').classList.remove('open');navToArtist('${encArg(a.artist)}')">
+        <div class="artist-thumb"><img src="/api/cover?path=${encodeURIComponent(a.cover_path)}&size=120" loading="lazy" alt="" onerror="this.remove()"></div>
+        <div style="min-width:0;flex:1">
+          <div class="album-title">#${i + 1} ${esc(a.artist)}</div>
+          <div style="font-size:0.78rem;color:var(--muted)">${a.plays} écoute${a.plays > 1 ? 's' : ''} • ${fmtDur(a.duration)}</div>
+        </div>
+      </div>`).join('');
+    const topTrackRows = STATE.userStatsModalTracks.slice(0, 15).map((t, i) => `<tr data-path="${esc(t.path)}">
+      <td><span class="row-actions">
+        <button class="btn sm play-btn" onclick="playQueue(STATE.userStatsModalTracks, ${i})" title="Écouter">▶</button>
+        ${trackFavBtn(t)}${trackShareBtn(t)}
+      </span></td>
+      <td class="num">${i + 1}</td>
+      <td><b>${artistLink(t.artist)}</b></td>
+      <td>${esc(t.title)}</td>
+      <td style="color:var(--muted)">${albumLink(t.artist, t.album)}</td>
+      <td class="num"><b>${t.plays}</b></td>
+    </tr>`).join('');
+
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <h2 style="margin:0">✨ Profil d'écoute : <span data-no-i18n>${esc(who)}</span></h2>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          ${periods.map(([k, lbl]) => `<button class="btn sm ${period === k ? 'primary' : ''}" onclick="openUserStatsModal(decodeURIComponent('${unameEnc}'), '${k}')">${lbl}</button>`).join('')}
+          <button class="btn sm" onclick="$('#userStatsModalBg').classList.remove('open')">Fermer</button>
+        </div>
+      </div>
+      ${!data.total_plays
+        ? '<div style="color:var(--muted);padding:28px;text-align:center">Aucune écoute enregistrée sur cette période.</div>'
+        : `
+          <div class="persona-banner">
+            <div>
+              <div style="font-size:1.1rem;font-weight:700">✨ ${esc(data.persona)}</div>
+              ${pr.avg_bpm ? `<div style="font-size:0.84rem;color:var(--muted);margin-top:3px">Tempo moyen <b>${pr.avg_bpm} BPM</b> • Énergie <b>${Math.round((pr.energy || 0) * 100)}%</b>${pr.top_key ? ` • Tonalité favorite : <b>${esc(pr.top_key)}</b>` : ''}</div>` : ''}
+            </div>
+            ${STATE.userStatsModalTracks.length ? '<button class="btn primary sm" onclick="playQueue(STATE.userStatsModalTracks, 0)">▶ Lire son Top titres</button>' : ''}
+          </div>
+          <div class="kpi-grid">
+            <div class="card kpi"><div class="label">Écoutes</div><div class="val">${data.total_plays.toLocaleString(i18nLocale())}</div><div class="sub">sur ${data.active_days} jour(s) actif(s)</div></div>
+            <div class="card kpi"><div class="label">Temps d'écoute</div><div class="val">${fmtDur(data.total_duration)}</div><div class="sub">${Math.round((data.total_duration || 0) / 60).toLocaleString(i18nLocale())} minutes cumulées</div></div>
+            <div class="card kpi"><div class="label">Titres uniques</div><div class="val">${data.unique_tracks.toLocaleString(i18nLocale())}</div></div>
+            <div class="card kpi"><div class="label">Artistes uniques</div><div class="val">${data.unique_artists.toLocaleString(i18nLocale())}</div></div>
+          </div>
+          <div class="grid-2">
+            <div class="card"><h2>Profil acoustique</h2><div id="uStatsRadarBox" style="text-align:center"></div></div>
+            <div class="card"><h2>Heures d'écoute (0h – 23h)</h2><div id="uStatsHoursBox"></div></div>
+          </div>
+          ${(data.top_genres || []).length ? `<div class="card" style="margin-bottom:14px"><h2>Genres les plus écoutés</h2><div class="bar-list">${data.top_genres.map(g => `<div class="bar-row"><div class="bar-name" data-no-i18n>${esc(g.genre)}</div><div class="bar-bg"><div class="bar-fg" style="width:${(g.count * 100 / maxG).toFixed(1)}%"></div></div><div class="bar-cnt">${g.count}</div></div>`).join('')}</div></div>` : ''}
+          ${topArtHtml ? `<h3 style="margin:12px 0 8px 0">Top Artistes</h3><div class="artist-grid" style="margin-bottom:14px">${topArtHtml}</div>` : ''}
+          ${topTrackRows ? `<h3 style="margin:12px 0 8px 0">Top Titres</h3><div class="scroll-x"><table><thead><tr><th></th><th class="num">#</th><th>Artiste</th><th>Titre</th><th>Album</th><th class="num">Écoutes</th></tr></thead><tbody>${topTrackRows}</tbody></table></div>` : ''}
+        `}
+    `;
+    if (data.total_plays) {
+      const globalSt = STATE.overview ? STATE.overview.stats : null;
+      const globalRadar = globalSt ? {
+        energy: globalSt.avg_energy, brightness: globalSt.avg_brightness, groove: globalSt.avg_groove,
+        acousticness: globalSt.avg_acoustic, vocalness: globalSt.avg_vocal,
+        onset_norm: Math.min(1, (globalSt.avg_onset || 0) / 5.5),
+      } : null;
+      if (pr.analyzed_plays) renderRadar($('#uStatsRadarBox'), pr, globalRadar);
+      else $('#uStatsRadarBox').innerHTML = '<div style="color:var(--muted);padding:20px">Pas assez de titres analysés pour tracer le radar.</div>';
+      renderHistogram($('#uStatsHoursBox'), data.hours_hist, 'var(--accent2)');
+    }
+    highlightPlayingRows();
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--red);padding:20px">${esc(e.message)}</div>`;
+  }
+}
+$('#userStatsModalBg').addEventListener('click', ev => { if (ev.target === $('#userStatsModalBg')) $('#userStatsModalBg').classList.remove('open'); });
 
 // --- Smart Playlists Modal (Creator & Editor) ---
 const SMART_PRESETS = [
@@ -7232,6 +7650,7 @@ if (window.I18N) {
         drawScatter();
       }
       if (STATE.playlists && STATE.playlists.length) renderPlaylistList();
+      if ($('#tab-activity') && $('#tab-activity').classList.contains('active')) loadActivityTab(STATE.actPage || 1);
       if ($('#queueModalBg') && $('#queueModalBg').classList.contains('open')) renderQueueModal();
       if (STATE.roomDrawerOpen) renderRoomDrawer();
       I18N.applyDom(document.body);

@@ -1338,6 +1338,19 @@ def main() -> None:
             for code in ("fr-FR", "en-US", "es-ES", "de-DE", "fil-PH", "setGuestLang"):
                 assert code in guest_html, f"Missing {code} in guest share page"
 
+            # 8h. Community activity & user stats page + New albums subnav
+            assert 'data-tab="activity"' in index_html
+            assert 'data-libview="new_albums"' in index_html
+            assert 'id="randomPlayBtn"' not in index_html
+            act_alice = json.loads(op_alice.open(f"{burl}/api/activity?period=all").read().decode("utf-8"))
+            assert act_alice["summary"]["total_plays"] >= 1, act_alice
+            assert any(u["username"] == "alice" and u["total_plays"] >= 1 for u in act_alice["users_stats"]), act_alice
+            assert len(act_alice["entries"]) >= 1
+            act_pat_only = json.loads(op_alice.open(f"{burl}/api/activity?period=all&user=alice").read().decode("utf-8"))
+            assert all(e["username"] == "alice" for e in act_pat_only["entries"])
+            st_other = json.loads(op_pat.open(f"{burl}/api/stats/personal?user=alice&period=all").read().decode("utf-8"))
+            assert st_other["user"]["username"] == "alice" and st_other["total_plays"] >= 1, st_other
+
             # 9. Subsonic / OpenSubsonic REST API for DSub (XML, JSON, POST, browsing, radio, playlists, stars, stream, cover)
             import xml.etree.ElementTree as ET
 

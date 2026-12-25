@@ -1106,6 +1106,247 @@ def query_play_logs(
     }
 
 
+def get_community_activity(
+    conn: sqlite3.Connection,
+    *,
+    period: str = "all",
+    username: str = "",
+    q: str = "",
+    page: int = 1,
+    per_page: int = 50,
+) -> Dict[str, Any]:
+    """Return global KPIs, rich per-user stats, and paginated listening feed across all users."""
+    now = time.time()
+    cutoffs = {
+        "week": now - 7 * 86400.0,
+        "month": now - 30 * 86400.0,
+        "year": now - 365 * 86400.0,
+        "all": 0.0,
+    }
+    clean_period = period if period in cutoffs else "all"
+    since = cutoffs[clean_period]
+    cutoff_7d = now - 7 * 86400.0
+
+    page = max(1, int(page))
+    per_page = min(200, max(10, int(per_page)))
+
+    # Fetch all registered active users so even quiet users appear in stats/dropdowns
+    reg_rows = conn.execute(
+        """
+        SELECT username, COALESCE(NULLIF(display_name, ''), username) AS display_name
+        FROM users
+        WHERE is_active = 1
+        ORDER BY username COLLATE NOCASE ASC
+        """
+    ).fetchall()
+
+    # 7-day play counts per user (independent of selected period)
+    plays_7d_map: Dict[str, int] = {}
+    for r7 in conn.execute(
+        """
+        SELECT COALESCE(u.username, 'local') AS username, COUNT(*) AS cnt
+        FROM play_history ph
+        LEFT JOIN users u ON u.id = ph.user_id
+        WHERE ph.played_at >= ?
+        GROUP BY COALESCE(u.username, 'local')
+        """,
+        (cutoff_7d,),
+    ).fetchall():
+        plays_7d_map[r7["username"].lower()] = int(r7["cnt"])
+
+    # Latest play overall per user (fallback when user has 0 plays in chosen period)
+    latest_overall: Dict[str, Tuple[float, Track]] = {}
+    for rl in conn.execute(
+        """
+        SELECT COALESCE(u.username, 'local') AS username, ph.played_at, t.*
+        FROM play_history ph
+        JOIN tracks t ON t.path = ph.track_path
+        LEFT JOIN users u ON u.id = ph.user_id
+        WHERE ph.id IN (
+            SELECT MAX(id) FROM play_history GROUP BY COALESCE(user_id, -1)
+        )
+        """
+    ).fetchall():
+        latest_overall[rl["username"].lower()] = (float(rl["played_at"]), _row_to_track(rl))
+
+    # All plays in the selected period
+    rows = conn.execute(
+        """
+        SELECT ph.id AS log_id, ph.played_at, COALESCE(ph.client, '') AS client,
+               COALESCE(u.username, 'local') AS username,
+               COALESCE(NULLIF(u.display_name, ''), COALESCE(u.username, 'local')) AS display_name,
+               t.*
+        FROM play_history ph
+        JOIN tracks t ON t.path = ph.track_path
+        LEFT JOIN users u ON u.id = ph.user_id
+        WHERE ph.played_at >= ?
+        ORDER BY ph.played_at DESC, ph.id DESC
+        """,
+        (since,),
+    ).fetchall()
+
+    # Build per-user accumulators
+    user_acc: Dict[str, Dict[str, Any]] = {}
+
+    def _ensure_user(uname: str, dname: str) -> Dict[str, Any]:
+        k = uname.lower()
+        if k not in user_acc:
+            lat = latest_overall.get(k)
+            user_acc[k] = {
+                "username": uname,
+                "display_name": dname or uname,
+                "total_plays": 0,
+                "plays_7d": plays_7d_map.get(k, 0),
+                "total_duration": 0.0,
+                "unique_tracks": set(),
+                "unique_artists": set(),
+                "active_days": set(),
+                "clients": {},
+                "artists": {},
+                "genres": {},
+                "bpm_sum": 0.0,
+                "bpm_n": 0,
+                "energy_sum": 0.0,
+                "energy_n": 0,
+                "last_played_at": lat[0] if lat else None,
+                "last_track": lat[1] if lat else None,
+            }
+        return user_acc[k]
+
+    for rr in reg_rows:
+        _ensure_user(rr["username"], rr["display_name"])
+
+    # Global summary accumulators + filtered feed
+    g_tracks: set[str] = set()
+    g_artists: set[str] = set()
+    g_duration = 0.0
+    g_track_plays: Dict[str, Dict[str, Any]] = {}
+
+    uname_filter = username.strip().lower()
+    tokens = normalize_search(q).split() if q.strip() else []
+    filtered_entries: List[Dict[str, Any]] = []
+
+    for r in rows:
+        tr = _row_to_track(r)
+        uname = r["username"]
+        dname = r["display_name"]
+        client = (r["client"] or "Web").strip() or "Web"
+        ts = float(r["played_at"])
+        lt = time.localtime(ts)
+        day_key = f"{lt.tm_year}-{lt.tm_mon:02d}-{lt.tm_mday:02d}"
+        art = (tr.artist or "").strip() or "Artiste inconnu"
+        gen = (tr.genre or "").strip()
+        dur = float(tr.duration or 0.0)
+
+        acc = _ensure_user(uname, dname)
+        if acc["total_plays"] == 0:
+            acc["last_played_at"] = ts
+            acc["last_track"] = tr
+        acc["total_plays"] += 1
+        acc["total_duration"] += dur
+        acc["unique_tracks"].add(tr.path)
+        acc["unique_artists"].add(art)
+        acc["active_days"].add(day_key)
+        acc["clients"][client] = acc["clients"].get(client, 0) + 1
+        acc["artists"][art] = acc["artists"].get(art, 0) + 1
+        if gen:
+            acc["genres"][gen] = acc["genres"].get(gen, 0) + 1
+        if tr.bpm and tr.bpm > 0:
+            acc["bpm_sum"] += float(tr.bpm)
+            acc["bpm_n"] += 1
+        if tr.energy is not None:
+            acc["energy_sum"] += float(tr.energy)
+            acc["energy_n"] += 1
+
+        g_tracks.add(tr.path)
+        g_artists.add(art)
+        g_duration += dur
+        tp = g_track_plays.get(tr.path)
+        if tp is None:
+            g_track_plays[tr.path] = {"track": tr, "plays": 1, "listeners": {uname.lower()}}
+        else:
+            tp["plays"] += 1
+            tp["listeners"].add(uname.lower())
+
+        # Apply feed filters
+        if uname_filter and uname.lower() != uname_filter:
+            continue
+        if tokens:
+            hay = normalize_search(f"{uname} {dname} {client} {tr.artist} {tr.title} {tr.album}")
+            if not all(tok in hay for tok in tokens):
+                continue
+        filtered_entries.append(
+            {
+                "id": int(r["log_id"]),
+                "played_at": ts,
+                "username": uname,
+                "display_name": dname,
+                "client": client,
+                "track": tr,
+            }
+        )
+
+    users_stats = []
+    for acc in user_acc.values():
+        top_art = sorted(acc["artists"].items(), key=lambda kv: (-kv[1], kv[0].lower()))[:3]
+        top_gen = sorted(acc["genres"].items(), key=lambda kv: (-kv[1], kv[0].lower()))[:3]
+        clients_list = sorted(acc["clients"].items(), key=lambda kv: (-kv[1], kv[0].lower()))
+        users_stats.append(
+            {
+                "username": acc["username"],
+                "display_name": acc["display_name"],
+                "total_plays": acc["total_plays"],
+                "plays_7d": acc["plays_7d"],
+                "total_duration": round(acc["total_duration"], 1),
+                "unique_tracks": len(acc["unique_tracks"]),
+                "unique_artists": len(acc["unique_artists"]),
+                "active_days": len(acc["active_days"]),
+                "avg_bpm": round(acc["bpm_sum"] / acc["bpm_n"], 1) if acc["bpm_n"] else None,
+                "avg_energy": round(acc["energy_sum"] / acc["energy_n"], 3) if acc["energy_n"] else None,
+                "clients": [{"client": c, "count": n} for c, n in clients_list],
+                "top_artists": [{"artist": a, "plays": n} for a, n in top_art],
+                "top_genres": [{"genre": g, "plays": n} for g, n in top_gen],
+                "last_played_at": acc["last_played_at"],
+                "last_track": acc["last_track"],
+            }
+        )
+    users_stats.sort(key=lambda u: (-u["total_plays"], -u["plays_7d"], u["username"].lower()))
+
+    top_tracks_all = sorted(
+        g_track_plays.values(),
+        key=lambda x: (-x["plays"], -len(x["listeners"]), x["track"].title.lower()),
+    )[:8]
+
+    total = len(filtered_entries)
+    pages = max(1, (total + per_page - 1) // per_page)
+    page = min(page, pages)
+    start = (page - 1) * per_page
+    page_entries = filtered_entries[start : start + per_page]
+
+    return {
+        "period": clean_period,
+        "summary": {
+            "total_plays": len(rows),
+            "active_users": sum(1 for u in users_stats if u["total_plays"] > 0),
+            "registered_users": len(users_stats),
+            "total_duration": round(g_duration, 1),
+            "unique_tracks": len(g_tracks),
+            "unique_artists": len(g_artists),
+            "top_tracks": [
+                {"track": x["track"], "plays": x["plays"], "listeners": len(x["listeners"])}
+                for x in top_tracks_all
+            ],
+        },
+        "users_stats": users_stats,
+        "users": [{"username": u["username"], "display_name": u["display_name"]} for u in users_stats],
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "pages": pages,
+        "entries": page_entries,
+    }
+
+
 def get_recent_plays(
     conn: sqlite3.Connection,
     user_id: Optional[int] = None,

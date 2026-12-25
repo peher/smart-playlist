@@ -39,6 +39,7 @@ from .auth import (
     delete_user,
     get_session_user,
     get_user_by_id,
+    get_user_by_username,
     has_users,
     list_users,
     set_user_active,
@@ -60,6 +61,7 @@ from .db import (
     delete_share_link,
     get_alexa_speaker,
     get_cached_lyrics,
+    get_community_activity,
     get_personal_stats,
     get_playlist,
     get_playlist_track_paths,
@@ -2864,9 +2866,79 @@ def create_server(
                     self._send_json(200, _run_library_audit(conn, cache))
                     return
 
+                if path == "/api/activity":
+                    period = (qs.get("period", ["all"])[0] or "all").strip().lower()
+                    uname_f = (qs.get("user", [""])[0] or "").strip()
+                    q_f = (qs.get("q", [""])[0] or "").strip()
+                    pg = int(qs.get("page", ["1"])[0] or 1)
+                    pp = int(qs.get("per_page", ["50"])[0] or 50)
+                    act = get_community_activity(
+                        conn,
+                        period=period,
+                        username=uname_f,
+                        q=q_f,
+                        page=pg,
+                        per_page=pp,
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "period": act["period"],
+                            "summary": {
+                                **{k: v for k, v in act["summary"].items() if k != "top_tracks"},
+                                "top_tracks": [
+                                    {**_track_to_dict(t["track"]), "plays": t["plays"], "listeners": t["listeners"]}
+                                    for t in act["summary"]["top_tracks"]
+                                ],
+                            },
+                            "users_stats": [
+                                {
+                                    **{k: v for k, v in u.items() if k != "last_track"},
+                                    "last_track": _track_to_dict(u["last_track"]) if u["last_track"] else None,
+                                }
+                                for u in act["users_stats"]
+                            ],
+                            "users": act["users"],
+                            "total": act["total"],
+                            "page": act["page"],
+                            "per_page": act["per_page"],
+                            "pages": act["pages"],
+                            "entries": [
+                                {
+                                    "id": e["id"],
+                                    "played_at": e["played_at"],
+                                    "username": e["username"],
+                                    "display_name": e["display_name"],
+                                    "client": e["client"],
+                                    "track": _track_to_dict(e["track"]),
+                                }
+                                for e in act["entries"]
+                            ],
+                        },
+                    )
+                    return
+
                 if path == "/api/stats/personal":
                     period = (qs.get("period", ["all"])[0] or "all").strip().lower()
-                    st = get_personal_stats(conn, user_id=user.id if user else None, period=period)
+                    target_uname = (qs.get("user", [""])[0] or "").strip()
+                    target_uid = user.id if user else None
+                    target_label = (user.display_name or user.username) if user else "Bibliothèque locale"
+                    resolved_uname = user.username if user else "local"
+                    if target_uname:
+                        if target_uname.lower() == "local":
+                            target_uid = None
+                            target_label = "Bibliothèque locale"
+                            resolved_uname = "local"
+                        else:
+                            tu = get_user_by_username(conn, target_uname)
+                            if not tu:
+                                self._send_json(404, {"error": "Utilisateur introuvable"})
+                                return
+                            target_uid = tu.id
+                            target_label = tu.display_name or tu.username
+                            resolved_uname = tu.username
+                    st = get_personal_stats(conn, user_id=target_uid, period=period)
+                    st["user"] = {"username": resolved_uname, "display_name": target_label}
                     st["top_tracks"] = [
                         {**_track_to_dict(tr), "plays": cnt}
                         for tr, cnt in st.get("top_tracks", [])

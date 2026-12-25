@@ -108,6 +108,7 @@
 
     // Library Subnav & Quick Mixes
     "Albums": { en: "Albums", es: "Álbumes", de: "Alben", tl: "Mga Album" },
+    "Nouveaux albums": { en: "New albums", es: "Nuevos álbumes", de: "Neue Alben", tl: "Mga bagong album" },
     "Favoris ♥": { en: "Favorites ♥", es: "Favoritos ♥", de: "Favoriten ♥", tl: "Mga Paborito ♥" },
     "Écoutés récemment": { en: "Recently played", es: "Escuchados recientemente", de: "Zuletzt gehört", tl: "Kamakailang pinakinggan" },
     "Mes stats ✨": { en: "My stats ✨", es: "Mis estadísticas ✨", de: "Meine Stats ✨", tl: "Aking stats ✨" },
@@ -724,6 +725,32 @@
     "ci-dessous pour démarrer vos Echo en 1 clic sans parler.": { en: "webhook below to start your Echo in 1 click without speaking.", es: "abajo para iniciar tus Echo en 1 clic sin hablar.", de: "Webhook hinzu, um Echo per 1-Klick ohne Sprache zu starten.", tl: "webhook sa ibaba upang patugtugin ang Echo sa 1 click nang hindi nagsasalita." },
     "Astuce Voice Monkey : créez un déclencheur → Routine Alexa avec action personnalisée": { en: "Voice Monkey tip: create a trigger → Alexa Routine with custom action", es: "Consejo Voice Monkey: crea un disparador → Rutina Alexa con acción personalizada", de: "Voice-Monkey-Tipp: Trigger erstellen → Alexa-Routine mit benutzerdefinierter Aktion", tl: "Tip sa Voice Monkey: gumawa ng trigger → Alexa Routine na may custom action" },
     "sur l'Echo choisi.": { en: "on the chosen Echo.", es: "en el Echo elegido.", de: "auf dem gewählten Echo.", tl: "sa napiling Echo." },
+    // Community Activity & User Stats
+    "Chargement de l'activité et des statistiques…": { en: "Loading activity and statistics…", es: "Cargando actividad y estadísticas…", de: "Lade Aktivitäten und Statistiken…", tl: "Nilo-load ang aktibidad at istatistika…" },
+    "🎧 Écoutes & Statistiques des utilisateurs": { en: "🎧 Listening Activity & User Stats", es: "🎧 Escuchas y Estadísticas de usuarios", de: "🎧 Höraktivität & Nutzerstatistiken", tl: "🎧 Mga Pinakinggan at Stats ng User" },
+    "Écoutes totales": { en: "Total plays", es: "Escuchas totales", de: "Wiedergaben gesamt", tl: "Kabuuang tugtog" },
+    "sur la période": { en: "for this period", es: "en este periodo", de: "im Zeitraum", tl: "sa panahong ito" },
+    "Utilisateurs actifs": { en: "Active users", es: "Usuarios activos", de: "Aktive Nutzer", tl: "Aktibong mga user" },
+    "auditeurs sur la période": { en: "listeners in period", es: "oyentes en el periodo", de: "Hörer im Zeitraum", tl: "tagapakinig sa panahong ito" },
+    "Comparatif par utilisateur": { en: "Comparison by user", es: "Comparativa por usuario", de: "Vergleich nach Nutzer", tl: "Paghahambing bawat user" },
+    "Top titres de la communauté": { en: "Community top tracks", es: "Top pistas de la comunidad", de: "Top-Titel der Community", tl: "Top kanta ng komunidad" },
+    "Statistiques par utilisateur": { en: "Statistics per user", es: "Estadísticas por usuario", de: "Statistiken pro Nutzer", tl: "Istatistika bawat user" },
+    "Aucune écoute sur cette période.": { en: "No plays during this period.", es: "Sin escuchas en este periodo.", de: "Keine Wiedergaben in diesem Zeitraum.", tl: "Walang pinakinggan sa panahong ito." },
+    "Aucun titre écouté sur cette période.": { en: "No tracks played during this period.", es: "Ninguna pista escuchada en este periodo.", de: "Keine Titel in diesem Zeitraum abgespielt.", tl: "Walang kantang pinatugtog sa panahong ito." },
+    "Aucune écoute enregistrée.": { en: "No plays recorded.", es: "Ninguna escucha registrada.", de: "Keine Wiedergaben erfasst.", tl: "Walang naitalang tugtog." },
+    "Aucun utilisateur enregistré.": { en: "No registered users.", es: "Ningún usuario registrado.", de: "Keine registrierten Nutzer.", tl: "Walang nakarehistrong user." },
+    "Top artistes :": { en: "Top artists:", es: "Top artistas:", de: "Top-Künstler:", tl: "Top artista:" },
+    "🔍 Voir ses écoutes": { en: "🔍 View plays", es: "🔍 Ver sus escuchas", de: "🔍 Hörverlauf ansehen", tl: "🔍 Tingnan ang pinakinggan" },
+    "✓ Filtre actif": { en: "✓ Filter active", es: "✓ Filtro activo", de: "✓ Filter aktiv", tl: "✓ Aktibong filter" },
+    "✨ Profil détaillé": { en: "✨ Detailed profile", es: "✨ Perfil detallado", de: "✨ Detailprofil", tl: "✨ Detalyadong profile" },
+    "✕ Tous les utilisateurs": { en: "✕ All users", es: "✕ Todos los usuarios", de: "✕ Alle Nutzer", tl: "✕ Lahat ng user" },
+    "Filtrer par cet utilisateur": { en: "Filter by this user", es: "Filtrar por este usuario", de: "Nach diesem Nutzer filtern", tl: "I-filter ayon sa user na ito" },
+    "Calcul du profil d'écoute…": { en: "Computing listening profile…", es: "Calculando perfil de escucha…", de: "Berechne Hörprofil…", tl: "Kinakalkula ang profile ng pakikinig…" },
+    "✨ Profil d'écoute :": { en: "✨ Listening profile:", es: "✨ Perfil de escucha:", de: "✨ Hörprofil:", tl: "✨ Profile ng pakikinig:" },
+    "▶ Lire son Top titres": { en: "▶ Play their Top tracks", es: "▶ Reproducir su Top pistas", de: "▶ Top-Titel abspielen", tl: "▶ Patugtugin ang Top kanta" },
+    "Profil acoustique": { en: "Acoustic profile", es: "Perfil acústico", de: "Akustikprofil", tl: "Akustikong profile" },
+    "Aucune écoute enregistrée sur cette période.": { en: "No plays recorded for this period.", es: "Sin escuchas registradas en este periodo.", de: "Keine Wiedergaben für diesen Zeitraum.", tl: "Walang naitalang pakikinig sa panahong ito." },
+    "Actualiser": { en: "Refresh", es: "Actualizar", de: "Aktualisieren", tl: "I-refresh" },
   };
 
   // Pattern rules for dynamic / interpolated strings
@@ -771,6 +798,10 @@
     // Headings with counters
     [/^Gestion des utilisateurs \((\d+)\)$/, { en: 'User management ($1)', es: 'Gestión de usuarios ($1)', de: 'Benutzerverwaltung ($1)', tl: 'Pamamahala ng mga user ($1)' }],
     [/^Journal des écoutes \(([\d\s.,]+)\)$/, { en: 'Play history ($1)', es: 'Historial de reproducción ($1)', de: 'Wiedergabeprotokoll ($1)', tl: 'Kasaysayan ng pakikinig ($1)' }],
+    [/^Qui a écouté quoi \(([\d\s.,]+)\)$/, { en: 'Who listened to what ($1)', es: 'Quién escuchó qué ($1)', de: 'Wer hat was gehört ($1)', tl: 'Sino ang nakinig sa ano ($1)' }],
+    [/^([\d\s.,]+) artistes distincts$/, { en: '$1 distinct artists', es: '$1 artistas distintos', de: '$1 verschiedene Künstler', tl: '$1 iba\'t ibang artista' }],
+    [/^il y a (\d+) h$/, { en: '$1 h ago', es: 'hace $1 h', de: 'vor $1 Std.', tl: '$1 oras ang nakalipas' }],
+    [/^Filtrer le journal sur (.+)$/, { en: 'Filter log by $1', es: 'Filtrar historial por $1', de: 'Protokoll nach $1 filtern', tl: 'I-filter ang talaan kay $1' }],
     [/^Albums favoris \((\d+)\)$/, { en: 'Favorite albums ($1)', es: 'Álbumes favoritos ($1)', de: 'Lieblingsalben ($1)', tl: 'Mga paboritong album ($1)' }],
     [/^Titres favoris \((\d+)\)$/, { en: 'Favorite tracks ($1)', es: 'Pistas favoritas ($1)', de: 'Lieblingstitel ($1)', tl: 'Mga paboritong kanta ($1)' }],
     [/^Écoutés récemment \((\d+)\)$/, { en: 'Recently played ($1)', es: 'Escuchados recientemente ($1)', de: 'Zuletzt gehört ($1)', tl: 'Kamakailang pinakinggan ($1)' }],
