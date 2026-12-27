@@ -675,6 +675,14 @@ def _query_similar(
     return {"seed": _track_to_dict(seed), "similar": similar_out}
 
 
+def _letter_bucket(norm: str) -> str:
+    if norm:
+        ch = norm[0].upper()
+        if "A" <= ch <= "Z":
+            return ch
+    return "#"
+
+
 def _query_albums(
     conn: sqlite3.Connection,
     params: Dict[str, List[str]],
@@ -683,9 +691,10 @@ def _query_albums(
 ) -> Dict[str, Any]:
     q = (params.get("q", [""])[0] or "").strip()
     genre = (params.get("genre", [""])[0] or "").strip()
+    letter = (params.get("letter", [""])[0] or "").strip().upper()
     sort = (params.get("sort", ["artist"])[0] or "artist").strip()
     page = max(1, int(params.get("page", ["1"])[0] or 1))
-    per_page = min(120, max(12, int(params.get("per_page", ["48"])[0] or 48)))
+    per_page = min(500, max(12, int(params.get("per_page", ["48"])[0] or 48)))
 
     if cached_base is not None:
         base_items = cached_base
@@ -716,6 +725,8 @@ def _query_albums(
 
     items = []
     for rec in base_items:
+        if letter and rec.get("letter") != letter:
+            continue
         if genre_low and rec["genre_low"] != genre_low:
             continue
         if tokens and not all(tok in rec["hay"] for tok in tokens):
@@ -773,13 +784,15 @@ def _build_albums_base(rows: Any) -> List[Dict[str, Any]]:
             "avg_energy": round(float(r["avg_energy"]), 2) if r["avg_energy"] is not None else 0.0,
             "starred": False,
         }
+        alb_norm = normalize_search(alb)
         out.append(
             {
                 "data": data,
                 "album_key": _album_key(art, alb),
                 "genre_low": gen.lower(),
                 "art_norm": normalize_search(art),
-                "alb_norm": normalize_search(alb),
+                "alb_norm": alb_norm,
+                "letter": _letter_bucket(alb_norm),
                 "hay": normalize_search(f"{art} {alb} {gen}"),
                 "mtime": data["mtime"],
                 "year_or_0": yr or 0,
@@ -857,7 +870,7 @@ def _build_artists_base(rows: Any) -> List[Dict[str, Any]]:
     for r in rows:
         art = r["art"].strip()
         norm = normalize_search(art)
-        first_ch = next((c.upper() for c in norm if "a" <= c <= "z"), "#")
+        first_ch = _letter_bucket(norm)
         out.append(
             {
                 "data": {
@@ -886,7 +899,7 @@ def _query_artists(
     q = (params.get("q", [""])[0] or "").strip()
     letter = (params.get("letter", [""])[0] or "").strip().upper()
     page = max(1, int(params.get("page", ["1"])[0] or 1))
-    per_page = min(150, max(12, int(params.get("per_page", ["60"])[0] or 60)))
+    per_page = min(500, max(12, int(params.get("per_page", ["60"])[0] or 60)))
 
     if cached_base is not None:
         base_items = cached_base
@@ -2025,6 +2038,7 @@ class _RuntimeCache:
         self._analyzed_tracks: Optional[List[Track]] = None
         self._albums_base: Optional[List[Dict[str, Any]]] = None
         self._artists_base: Optional[List[Dict[str, Any]]] = None
+        self._tracks_search_index: Optional[List[Tuple[str, str]]] = None
         self._meta: Optional[Dict[str, Any]] = None
         self._cover_dir = self._init_cover_dir()
 
@@ -2045,6 +2059,7 @@ class _RuntimeCache:
             self._analyzed_tracks = None
             self._albums_base = None
             self._artists_base = None
+            self._tracks_search_index = None
             self._meta = None
 
     def _check_sig(self, conn: sqlite3.Connection) -> None:
@@ -2059,6 +2074,7 @@ class _RuntimeCache:
                 self._analyzed_tracks = None
                 self._albums_base = None
                 self._artists_base = None
+                self._tracks_search_index = None
                 self._meta = None
 
     def get_analyzed_tracks(self, conn: sqlite3.Connection) -> List[Track]:
@@ -2120,6 +2136,27 @@ class _RuntimeCache:
         with self._lock:
             self._artists_base = base
             return base
+
+    def get_tracks_search_index(self, conn: sqlite3.Connection) -> List[Tuple[str, str]]:
+        self._check_sig(conn)
+        with self._lock:
+            if self._tracks_search_index is not None:
+                return self._tracks_search_index
+        rows = conn.execute("SELECT path, artist, title, album FROM tracks").fetchall()
+        entries = [
+            (
+                normalize_search(r["artist"] or ""),
+                normalize_search(r["title"] or ""),
+                normalize_search(f"{r['artist']} {r['title']} {r['album']}"),
+                r["path"],
+            )
+            for r in rows
+        ]
+        entries.sort(key=lambda e: (e[0], e[1]))
+        index = [(e[2], e[3]) for e in entries]
+        with self._lock:
+            self._tracks_search_index = index
+            return index
 
     def get_meta(self, conn: sqlite3.Connection) -> Dict[str, Any]:
         self._check_sig(conn)
@@ -2220,20 +2257,26 @@ def _query_global_search(
             if len(albums_out) >= limit:
                 break
 
-    # Fast SQL pre-filter on first token when ASCII, fallback scan otherwise
-    rows = conn.execute(
-        "SELECT * FROM tracks ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE"
-    ).fetchall()
-    starred_t = get_starred_keys(conn, user.id, "track") if user else set()
-    tracks_out = []
-    for r in rows:
-        hay = normalize_search(f"{r['artist']} {r['title']} {r['album']}")
+    matched_paths: List[str] = []
+    for hay, p in cache.get_tracks_search_index(conn):
         if all(tok in hay for tok in tokens):
-            d = _track_to_dict(_row_to_track(r))
-            d["starred"] = d["path"] in starred_t
-            tracks_out.append(d)
-            if len(tracks_out) >= limit:
+            matched_paths.append(p)
+            if len(matched_paths) >= limit:
                 break
+
+    tracks_out: List[Dict[str, Any]] = []
+    if matched_paths:
+        starred_t = get_starred_keys(conn, user.id, "track") if user else set()
+        ph = ",".join("?" for _ in matched_paths)
+        by_path = {
+            r["path"]: _track_to_dict(_row_to_track(r))
+            for r in conn.execute(f"SELECT * FROM tracks WHERE path IN ({ph})", tuple(matched_paths)).fetchall()
+        }
+        for p in matched_paths:
+            d = by_path.get(p)
+            if d is not None:
+                d["starred"] = p in starred_t
+                tracks_out.append(d)
 
     return {"artists": artists_out, "albums": albums_out, "tracks": tracks_out}
 
@@ -2887,6 +2930,23 @@ def create_server(
                     lim = min(20, max(3, int(qs.get("limit", ["8"])[0] or 8)))
                     self._send_json(200, _query_global_search(conn, q_val, lim, cache, user=user))
                     return
+                if path == "/api/albums/index":
+                    base = cache.get_albums_base(conn)
+                    counts_map: Dict[str, int] = {}
+                    for rec in base:
+                        l_key = rec["letter"]
+                        counts_map[l_key] = counts_map.get(l_key, 0) + 1
+                    letters_order = sorted(k for k in counts_map.keys() if k != "#")
+                    if "#" in counts_map:
+                        letters_order.append("#")
+                    self._send_json(
+                        200,
+                        {
+                            "total": len(base),
+                            "groups": [{"letter": l, "count": counts_map[l]} for l in letters_order],
+                        },
+                    )
+                    return
                 if path == "/api/albums":
                     self._send_json(
                         200,
@@ -2907,14 +2967,13 @@ def create_server(
                     groups_map: Dict[str, List[Dict[str, Any]]] = {}
                     for rec in base:
                         d = rec["data"]
-                        norm = rec["norm"]
-                        first = norm[0].upper() if norm else "#"
-                        letter = first if ("A" <= first <= "Z") else "#"
+                        letter = rec["letter"]
                         groups_map.setdefault(letter, []).append(
                             {
                                 "artist": d["artist"],
                                 "album_count": d["album_count"],
                                 "track_count": d["track_count"],
+                                "cover_path": d.get("cover_path") or "",
                             }
                         )
                     letters_order = sorted(k for k in groups_map.keys() if k != "#")

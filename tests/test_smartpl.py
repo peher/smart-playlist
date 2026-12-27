@@ -441,6 +441,10 @@ def main() -> None:
 
             albs_res = json.loads(urllib.request.urlopen(f"{base_url}/api/albums?sort=artist").read().decode("utf-8"))
             assert albs_res["total"] == 7 and len(albs_res["albums"]) == 7, albs_res
+            alb_idx = json.loads(urllib.request.urlopen(f"{base_url}/api/albums/index").read().decode("utf-8"))
+            assert alb_idx["total"] == 7 and any(g["letter"] == "T" for g in alb_idx["groups"]), alb_idx
+            albs_t = json.loads(urllib.request.urlopen(f"{base_url}/api/albums?letter=T&per_page=500").read().decode("utf-8"))
+            assert albs_t["total"] >= 1 and all(a["album"].upper().startswith("T") for a in albs_t["albums"]), albs_t
             alb_det = json.loads(
                 urllib.request.urlopen(
                     f"{base_url}/api/album?artist={urllib.request.quote('Noir Désir')}&album=Tostaky"
