@@ -123,6 +123,7 @@ from .subsonic import (
     log_play_event,
 )
 
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 UI_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_ui.html")
 I18N_JS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "i18n.js")
 FAVICON_SVG = (
@@ -153,16 +154,16 @@ PWA_MANIFEST_BYTES = json.dumps(
         "icons": [
             {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
             {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
-            {"src": "/favicon.ico", "sizes": "any", "type": "image/svg+xml"},
+            {"src": "/favicon.ico", "sizes": "16x16 32x32 48x48 64x64", "type": "image/x-icon"},
         ],
     },
     ensure_ascii=False,
 ).encode("utf-8")
 
 PWA_SW_JS = (
-    b"const CACHE_NAME = 'smartpl-static-v3';\n"
+    b"const CACHE_NAME = 'smartpl-static-v4';\n"
     b"const OFFLINE_CACHE = 'smartpl-offline-v1';\n"
-    b"const STATIC_ASSETS = ['/manifest.json', '/favicon.ico', '/icon-192.png', '/icon-512.png'];\n"
+    b"const STATIC_ASSETS = ['/manifest.json', '/favicon.ico', '/favicon-32.png', '/icon-192.png', '/icon-512.png'];\n"
     b"const OFFLINE_URLS = new Set();\n"
     b"async function refreshOfflineIndex() {\n"
     b"  try {\n"
@@ -229,36 +230,26 @@ PWA_SW_JS = (
     b"});\n"
 )
 
-_PWA_ICON_CACHE: Dict[int, Tuple[str, bytes]] = {}
+_STATIC_ICON_CACHE: Dict[str, Tuple[str, bytes]] = {}
+
+
+def _load_static_icon(filename: str, content_type: str) -> Tuple[str, bytes]:
+    if filename in _STATIC_ICON_CACHE:
+        return _STATIC_ICON_CACHE[filename]
+    disk_path = os.path.join(ASSETS_DIR, filename)
+    if os.path.isfile(disk_path):
+        try:
+            with open(disk_path, "rb") as fh:
+                res = (content_type, fh.read())
+                _STATIC_ICON_CACHE[filename] = res
+                return res
+        except OSError:
+            pass
+    return ("image/svg+xml", FAVICON_SVG)
 
 
 def _get_pwa_icon(size: int) -> Tuple[str, bytes]:
-    if size in _PWA_ICON_CACHE:
-        return _PWA_ICON_CACHE[size]
-    try:
-        from PIL import Image, ImageDraw  # type: ignore
-
-        img = Image.new("RGBA", (size, size), (13, 17, 23, 255))
-        draw = ImageDraw.Draw(img)
-        s = size / 64.0
-        # Concentric vinyl grooves
-        draw.ellipse([8 * s, 8 * s, 56 * s, 56 * s], outline=(88, 166, 255, 110), width=max(2, int(round(3 * s))))
-        draw.ellipse([14 * s, 14 * s, 50 * s, 50 * s], outline=(163, 113, 247, 90), width=max(1, int(round(2 * s))))
-        # Musical note stems + beam
-        lw = max(3, int(round(4.5 * s)))
-        draw.line([(26 * s, 42 * s), (26 * s, 21 * s)], fill=(88, 166, 255, 255), width=lw)
-        draw.line([(46 * s, 36 * s), (46 * s, 17 * s)], fill=(163, 113, 247, 255), width=lw)
-        draw.line([(26 * s, 21 * s), (46 * s, 17 * s)], fill=(126, 140, 251, 255), width=max(4, int(round(5 * s))))
-        r1 = 5.8 * s
-        draw.ellipse([21.5 * s - r1, 43 * s - r1, 21.5 * s + r1, 43 * s + r1], fill=(88, 166, 255, 255))
-        draw.ellipse([41.5 * s - r1, 38 * s - r1, 41.5 * s + r1, 38 * s + r1], fill=(163, 113, 247, 255))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        res = ("image/png", buf.getvalue())
-    except Exception:
-        res = ("image/svg+xml", FAVICON_SVG)
-    _PWA_ICON_CACHE[size] = res
-    return res
+    return _load_static_icon(f"icon-{size}.png", "image/png")
 
 _SORT_COLUMNS = {
     "artist": "artist",
@@ -2739,7 +2730,12 @@ def create_server(
                 return
 
             if path == "/favicon.ico":
-                self._send_bytes(200, "image/svg+xml", FAVICON_SVG, {"Cache-Control": "public, max-age=86400"})
+                ctype, data = _load_static_icon("favicon.ico", "image/x-icon")
+                self._send_bytes(200, ctype, data, {"Cache-Control": "public, max-age=86400"})
+                return
+            if path == "/favicon-32.png":
+                ctype, data = _load_static_icon("favicon-32.png", "image/png")
+                self._send_bytes(200, ctype, data, {"Cache-Control": "public, max-age=86400"})
                 return
             if path == "/manifest.json":
                 self._send_bytes(200, "application/manifest+json; charset=utf-8", PWA_MANIFEST_BYTES, {"Cache-Control": "public, max-age=3600"})
