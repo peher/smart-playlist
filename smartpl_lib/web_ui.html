@@ -383,29 +383,113 @@ tr:hover .row-actions .play-btn { color: var(--text); opacity: 1; }
   color: var(--text); padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
 }
 .np-pill.open { display: inline-flex; }
-.np-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); flex-shrink: 0; }
+.np-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px color-mix(in srgb, var(--green) 75%, transparent); flex-shrink: 0; }
+.np-dot.live { background: var(--red); box-shadow: 0 0 8px color-mix(in srgb, var(--red) 75%, transparent); animation: npPulse 2s ease-in-out infinite; }
+@keyframes npPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.65; transform: scale(0.88); }
+}
+@media (prefers-reduced-motion: reduce) { .np-dot.live { animation: none; } }
 .np-banner {
-  display: none; margin-bottom: 14px; padding: 8px 12px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent); border-radius: 12px;
+  display: none; margin-bottom: 16px; padding: 11px 14px 13px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 96%, transparent), color-mix(in srgb, var(--surface) 84%, var(--bg)));
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
 }
 .np-banner.open { display: block; }
-.np-banner-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 0.76rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
-.np-list { display: flex; gap: 8px; flex-wrap: wrap; }
+.np-banner-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 10px; font-size: 0.74rem; font-weight: 700; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.6px;
+}
+.np-banner-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.np-banner-count {
+  font-size: 0.71rem; font-weight: 600; text-transform: none; letter-spacing: 0;
+  color: var(--muted); background: var(--surface2);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+}
+.np-banner-head .btn.sm {
+  background: transparent; border-color: transparent; color: var(--muted);
+  padding: 3px 8px; font-size: 0.75rem;
+}
+.np-banner-head .btn.sm:hover { background: var(--surface2); border-color: var(--border); color: var(--text); }
+.np-list {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px;
+}
 .np-item {
-  display: flex; align-items: center; gap: 8px; min-width: 220px; max-width: 320px; flex: 1 1 230px;
-  background: var(--surface2); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 9px; padding: 6px 8px;
+  position: relative; display: flex; flex-direction: column; gap: 9px; min-width: 0;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--surface2) 96%, transparent), color-mix(in srgb, var(--bg) 28%, var(--surface2)));
+  border: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
+  border-radius: 12px; padding: 10px 12px; overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+.np-item::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: color-mix(in srgb, var(--green) 75%, transparent);
+}
+.np-item:hover {
+  border-color: color-mix(in srgb, var(--green) 42%, var(--border));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+.np-item-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+}
+.np-who {
+  font-size: 0.77rem; color: var(--green); font-weight: 700;
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.np-who-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-top-meta {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-width: 0;
+}
+.np-cli {
+  color: var(--muted); font-size: 0.72rem; font-weight: 500; white-space: nowrap;
+}
+.np-listeners {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 0.72rem; font-weight: 600; color: var(--text);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 999px; padding: 2px 7px; white-space: nowrap; line-height: 1.25;
+}
+.np-body {
+  display: flex; align-items: center; gap: 11px; min-width: 0;
 }
 .np-cov {
-  width: 34px; height: 34px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border);
-  overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--muted);
+  width: 50px; height: 50px; border-radius: 9px; background: var(--bg);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--muted); font-size: 1.25rem;
 }
 .np-cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.np-info { min-width: 0; flex: 1; }
-.np-who { font-size: 0.76rem; color: var(--green); font-weight: 700; display: flex; align-items: center; gap: 5px; }
-.np-who .np-cli { color: var(--muted); font-weight: 500; }
-.np-track { font-size: 0.84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.np-sub { font-size: 0.76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.np-track { font-size: 0.9rem; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.np-sub { font-size: 0.77rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.np-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.np-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0; border-radius: 9px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  color: var(--text); cursor: pointer; font-size: 0.95rem;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+.np-icon-btn:hover {
+  border-color: var(--accent); color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  transform: translateY(-1px);
+}
+.np-room-btn {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  border-radius: 9px; padding: 6px 11px; font-size: 0.78rem; font-weight: 600;
+}
+.np-item.room-np .room-mode-badge {
+  white-space: nowrap; flex-shrink: 0; font-size: 0.69rem; padding: 2px 7px; line-height: 1.25;
+}
 .gsearch-wrap { position: relative; min-width: 200px; max-width: 290px; flex: 1 1 200px; }
 input[type="text"].gsearch-input {
   width: 100%; background: var(--surface2); border: 1px solid var(--border); color: var(--text);
@@ -614,7 +698,17 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   border: 1px solid var(--border); background: var(--surface2); font-size: 0.82rem;
 }
 .room-q-row.cur { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface2)); }
-.np-item.room-np { border-color: color-mix(in srgb, var(--accent2) 55%, var(--border)); }
+.np-item.room-np {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--red) 7%, var(--surface2)), color-mix(in srgb, var(--bg) 30%, var(--surface2)));
+}
+.np-item.room-np::before {
+  background: linear-gradient(180deg, var(--red), var(--accent));
+}
+.np-item.room-np:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+.np-item.room-np .np-who { color: var(--text); }
 /* Party / Fullscreen TV Mode */
 .party-overlay {
   position: fixed; inset: 0; z-index: 420; display: none; flex-direction: column;
@@ -782,6 +876,8 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
   th, td { padding: 8px 7px; font-size: 0.82rem; }
   .row-actions .play-btn { min-width: 30px; min-height: 30px; padding: 4px 6px; }
   .pagination, .pager { flex-wrap: wrap; gap: 8px; }
+  .np-list { grid-template-columns: 1fr; }
+  .np-item-top { flex-wrap: wrap; row-gap: 4px; }
 
   /* Spotify-like Mobile Player Dock */
   .player-bar {
@@ -966,7 +1062,10 @@ tr.q-over td { border-top: 2px solid var(--accent) !important; }
 <main>
   <div class="np-banner" id="npBanner">
     <div class="np-banner-head">
-      <span style="display:flex;align-items:center;gap:6px"><span class="np-dot"></span> En cours d'écoute</span>
+      <span class="np-banner-title">
+        <span style="display:inline-flex;align-items:center;gap:6px"><span class="np-dot"></span> En cours d'écoute</span>
+        <span class="np-banner-count" id="npBannerCount" style="display:none"></span>
+      </span>
       <button class="btn sm" id="npHideBtn" title="Masquer la barre">Masquer</button>
     </div>
     <div class="np-list" id="npList"></div>
@@ -4382,44 +4481,64 @@ async function loadNowPlaying() {
     }
     pill.classList.add('open');
     const totalCount = entries.length + roomsList.length;
-    $('#npPillTxt').textContent = roomsList.length
+    const summaryTxt = roomsList.length
       ? `${entries.length} en écoute • ${roomsList.length} salon${roomsList.length > 1 ? 's' : ''}`
       : `${entries.length} en écoute`;
+    $('#npPillTxt').textContent = summaryTxt;
+    const countBadge = $('#npBannerCount');
+    if (countBadge) {
+      countBadge.textContent = summaryTxt;
+      countBadge.style.display = 'inline-flex';
+    }
     if (!STATE.npBannerHidden) banner.classList.add('open');
 
     const roomCards = roomsList.map(r => {
       const t = r.current_track;
-      const covHtml = t ? `<img src="/api/cover?path=${encodeURIComponent(t.path)}&size=120" alt="" onerror="this.remove()">` : '📻';
+      const covHtml = t ? `<img src="/api/cover?path=${encodeURIComponent(t.path)}&size=140" alt="" onerror="this.remove()">` : '📻';
       const modeLbl = roomModeLabel(r.mode, r.is_personal);
       const isMine = STATE.activeRoom && STATE.activeRoom.id === r.id;
+      const isLive = Boolean(r.is_personal || r.mode === 'broadcast');
       return `<div class="np-item room-np">
-        <div class="np-cov">${covHtml}</div>
-        <div class="np-info">
-          <div class="np-who"><span>${esc(r.name)}</span> <span class="room-mode-badge ${esc(r.mode)}">${modeLbl}</span> <span class="np-cli">• 👥 ${r.listener_count}</span></div>
-          <div class="np-track">${t ? esc(t.title) : '<span style="color:var(--muted)">File vide</span>'}</div>
-          <div class="np-sub">${t ? `${esc(t.artist)}${t.album ? ' — ' + esc(t.album) : ''}` : `Hôte : ${esc(r.host_display_name)}`}</div>
+        <div class="np-item-top">
+          <div class="np-who" title="${esc(r.name)}"><span class="np-dot ${isLive ? 'live' : ''}"></span><span class="np-who-name">${esc(r.name)}</span></div>
+          <div class="np-top-meta">
+            <span class="room-mode-badge ${esc(r.mode)}">${modeLbl}</span>
+            <span class="np-listeners" title="Auditeurs">👥 ${r.listener_count}</span>
+          </div>
         </div>
-        <span class="row-actions">
-          <button class="btn sm ${isMine ? '' : 'primary'}" onclick="${isMine ? 'openRoomDrawer()' : `joinListeningRoom('${encArg(r.id)}', { openDrawer: true })`}" title="${isMine ? 'Ouvrir le salon' : 'Rejoindre ce salon synchronisé'}">${isMine ? '📻 Ouvrir' : '📻 Rejoindre'}</button>
-        </span>
+        <div class="np-body">
+          <div class="np-cov">${covHtml}</div>
+          <div class="np-info">
+            <div class="np-track" title="${t ? esc(t.title) : ''}">${t ? esc(t.title) : '<span style="color:var(--muted)">File vide</span>'}</div>
+            <div class="np-sub" title="${t ? esc(`${t.artist}${t.album ? ' — ' + t.album : ''}`) : ''}">${t ? `${artistLink(t.artist)}${t.album ? ' — ' + albumLink(t.artist, t.album) : ''}` : `Hôte : ${esc(r.host_display_name)}`}</div>
+          </div>
+          <span class="np-actions">
+            <button class="btn sm np-room-btn ${isMine ? '' : 'primary'}" onclick="${isMine ? 'openRoomDrawer()' : `joinListeningRoom('${encArg(r.id)}', { openDrawer: true })`}" title="${isMine ? 'Ouvrir le salon' : 'Rejoindre ce salon synchronisé'}">${isMine ? '📻 Ouvrir' : '📻 Rejoindre'}</button>
+          </span>
+        </div>
       </div>`;
     }).join('');
 
     const npCards = entries.map((e, i) => {
       const t = e.track;
-      const covUrl = `/api/cover?path=${encodeURIComponent(t.path)}&size=120`;
+      const covUrl = `/api/cover?path=${encodeURIComponent(t.path)}&size=140`;
       const who = e.display_name || e.username;
       return `<div class="np-item">
-        <div class="np-cov"><img src="${covUrl}" alt="" onerror="this.remove()"></div>
-        <div class="np-info">
-          <div class="np-who"><span>${esc(who)}</span> <span class="np-cli">• ${esc(e.client || 'Web')} • ${fmtAgo(e.seconds_ago)}</span></div>
-          <div class="np-track" title="${esc(t.title)}">${esc(t.title)}</div>
-          <div class="np-sub" title="${esc(t.artist)} — ${esc(t.album)}">${artistLink(t.artist)}${t.album ? ' — ' + albumLink(t.artist, t.album) : ''}</div>
+        <div class="np-item-top">
+          <div class="np-who" title="${esc(who)}"><span class="np-dot"></span><span class="np-who-name">${esc(who)}</span></div>
+          <span class="np-cli">${esc(e.client || 'Web')} • ${fmtAgo(e.seconds_ago)}</span>
         </div>
-        <span class="row-actions">
-          <button class="btn sm play-btn" onclick="joinNowPlaying(${i})" title="Rejoindre l'écoute de ${esc(who)}">🎧</button>
-          <button class="btn sm play-btn" onclick="startInfiniteRadioFrom(STATE.nowPlaying[${i}].track)" title="Lancer une radio infinie depuis ce morceau">∞</button>
-        </span>
+        <div class="np-body">
+          <div class="np-cov"><img src="${covUrl}" alt="" onerror="this.remove()"></div>
+          <div class="np-info">
+            <div class="np-track" title="${esc(t.title)}">${esc(t.title)}</div>
+            <div class="np-sub" title="${esc(t.artist)} — ${esc(t.album)}">${artistLink(t.artist)}${t.album ? ' — ' + albumLink(t.artist, t.album) : ''}</div>
+          </div>
+          <span class="np-actions">
+            <button class="np-icon-btn" onclick="joinNowPlaying(${i})" title="Rejoindre l'écoute de ${esc(who)}">🎧</button>
+            <button class="np-icon-btn" onclick="startInfiniteRadioFrom(STATE.nowPlaying[${i}].track)" title="Lancer une radio infinie depuis ce morceau">∞</button>
+          </span>
+        </div>
       </div>`;
     }).join('');
 
