@@ -85,6 +85,7 @@ from .db import (
     save_alexa_speaker,
     save_cached_lyrics,
     save_playlist,
+    sort_key_ignore_articles,
     star_item,
     sync_library,
     toggle_recommendation_like,
@@ -735,13 +736,13 @@ def _query_albums(
     elif sort == "recent":
         items.sort(key=lambda pair: pair[0]["mtime"], reverse=True)
     elif sort == "year_desc":
-        items.sort(key=lambda pair: (pair[0]["year_or_0"], pair[0]["alb_norm"]), reverse=True)
+        items.sort(key=lambda pair: (pair[0]["year_or_0"], pair[0]["alb_sort"], pair[0]["alb_norm"]), reverse=True)
     elif sort == "year_asc":
-        items.sort(key=lambda pair: (pair[0]["year_or_9999"], pair[0]["alb_norm"]))
+        items.sort(key=lambda pair: (pair[0]["year_or_9999"], pair[0]["alb_sort"], pair[0]["alb_norm"]))
     elif sort == "album":
-        items.sort(key=lambda pair: (pair[0]["alb_norm"], pair[0]["art_norm"]))
+        items.sort(key=lambda pair: (pair[0]["alb_sort"], pair[0]["art_sort"], pair[0]["alb_norm"], pair[0]["art_norm"]))
     else:  # artist / starred
-        items.sort(key=lambda pair: (pair[0]["art_norm"], pair[0]["year_or_9999"], pair[0]["alb_norm"]))
+        items.sort(key=lambda pair: (pair[0]["art_sort"], pair[0]["year_or_9999"], pair[0]["alb_sort"], pair[0]["art_norm"], pair[0]["alb_norm"]))
 
     total = len(items)
     start = (page - 1) * per_page
@@ -775,15 +776,20 @@ def _build_albums_base(rows: Any) -> List[Dict[str, Any]]:
             "avg_energy": round(float(r["avg_energy"]), 2) if r["avg_energy"] is not None else 0.0,
             "starred": False,
         }
+        art_norm = normalize_search(art)
         alb_norm = normalize_search(alb)
+        art_sort = sort_key_ignore_articles(art)
+        alb_sort = sort_key_ignore_articles(alb)
         out.append(
             {
                 "data": data,
                 "album_key": _album_key(art, alb),
                 "genre_low": gen.lower(),
-                "art_norm": normalize_search(art),
+                "art_norm": art_norm,
                 "alb_norm": alb_norm,
-                "letter": _letter_bucket(alb_norm),
+                "art_sort": art_sort,
+                "alb_sort": alb_sort,
+                "letter": _letter_bucket(alb_sort),
                 "hay": normalize_search(f"{art} {alb} {gen}"),
                 "mtime": data["mtime"],
                 "year_or_0": yr or 0,
@@ -861,7 +867,8 @@ def _build_artists_base(rows: Any) -> List[Dict[str, Any]]:
     for r in rows:
         art = r["art"].strip()
         norm = normalize_search(art)
-        first_ch = _letter_bucket(norm)
+        sort_k = sort_key_ignore_articles(art)
+        first_ch = _letter_bucket(sort_k)
         out.append(
             {
                 "data": {
@@ -874,10 +881,11 @@ def _build_artists_base(rows: Any) -> List[Dict[str, Any]]:
                 },
                 "artist": art,
                 "norm": norm,
+                "sort_key": sort_k,
                 "letter": first_ch,
             }
         )
-    out.sort(key=lambda x: x["norm"])
+    out.sort(key=lambda x: (x["sort_key"], x["norm"]))
     return out
 
 
@@ -970,7 +978,7 @@ def _query_artist_detail(
         }
         for r in rows
     ]
-    albums.sort(key=lambda a: (a["year"] or 9999, normalize_search(a["album"])))
+    albums.sort(key=lambda a: (a["year"] or 9999, sort_key_ignore_articles(a["album"]), normalize_search(a["album"])))
     total_tracks = sum(a["song_count"] for a in albums)
     return {
         "artist": artist,

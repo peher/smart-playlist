@@ -1614,6 +1614,59 @@ def main() -> None:
         delete_playlist(conn, saved.id)
         assert len(list_playlists(conn)) == 4
 
+        # Ignored leading articles for navigation sorting & A-Z bucketing
+        from smartpl_lib.db import sort_key_ignore_articles
+        from smartpl_lib.subsonic import _index_letter
+        from smartpl_lib.web import _build_artists_base, _build_albums_base
+        assert sort_key_ignore_articles("The Beatles") == "beatles"
+        assert sort_key_ignore_articles("Les Rita Mitsouko") == "rita mitsouko"
+        assert sort_key_ignore_articles("L'Impératrice") == "imperatrice"
+        assert sort_key_ignore_articles("L’Atelier") == "atelier"
+        assert sort_key_ignore_articles("Le Roi Arthur") == "roi arthur"
+        assert sort_key_ignore_articles("La Femme") == "femme"
+        assert sort_key_ignore_articles("El Matador") == "matador"
+        assert sort_key_ignore_articles("Los Lobos") == "lobos"
+        assert sort_key_ignore_articles("Las Ketchup") == "ketchup"
+        assert sort_key_ignore_articles("The The") == "the"
+        assert sort_key_ignore_articles("La") == "la"
+        assert sort_key_ignore_articles("Lemon Jelly") == "lemon jelly"
+        assert _index_letter("The Beatles") == "B"
+        assert _index_letter("L'Impératrice") == "I"
+        assert _index_letter("La") == "L"
+        assert _index_letter("The The") == "T"
+        art_rows = [
+            {"art": n, "track_count": 1, "album_count": 1, "cover_path": "/m/x.mp3", "genre": "Rock"}
+            for n in ("The Beatles", "Alpha", "L'Impératrice", "Les Rita Mitsouko", "La", "The The")
+        ]
+        art_base = _build_artists_base(art_rows)
+        assert [x["artist"] for x in art_base] == [
+            "Alpha",
+            "The Beatles",
+            "L'Impératrice",
+            "La",
+            "Les Rita Mitsouko",
+            "The The",
+        ]
+        assert {x["artist"]: x["letter"] for x in art_base} == {
+            "Alpha": "A",
+            "The Beatles": "B",
+            "L'Impératrice": "I",
+            "La": "L",
+            "Les Rita Mitsouko": "R",
+            "The The": "T",
+        }
+        alb_rows = [
+            {
+                "art": "Pink Floyd", "alb": "The Wall", "song_count": 1, "total_duration": 180.0,
+                "total_size": 1000, "year": 1979, "genre": "Rock", "max_mtime": 1.0,
+                "cover_path": "/m/w.mp3", "avg_bpm": 100.0, "avg_energy": 0.5,
+            }
+        ]
+        alb_base = _build_albums_base(alb_rows)
+        assert alb_base[0]["letter"] == "W"
+        assert alb_base[0]["data"]["album"] == "The Wall"
+        assert "the wall" in alb_base[0]["hay"]
+
         conn.close()
         print("ALL_SMARTPL_TESTS_PASSED")
     finally:

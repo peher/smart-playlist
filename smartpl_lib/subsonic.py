@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from . import __version__
 from .auth import User, authenticate_subsonic, list_users
 from .db import (
+    IGNORED_ARTICLES_HEADER,
     Track,
     _row_to_track,
     delete_playlist,
@@ -37,6 +38,7 @@ from .db import (
     normalize_search,
     record_play,
     save_playlist,
+    sort_key_ignore_articles,
     star_item,
     unstar_item,
 )
@@ -80,7 +82,7 @@ def _iso_time(ts: Optional[float]) -> str:
 
 
 def _index_letter(name: str) -> str:
-    s = normalize_search(name)
+    s = sort_key_ignore_articles(name)
     for ch in s:
         if "a" <= ch <= "z":
             return ch.upper()
@@ -696,7 +698,7 @@ class SubsonicDispatcher:
             payload: Dict[str, Any] = {
                 "indexes": {
                     "lastModified": int(self.catalog._version_sig[1] * 1000) if self.catalog._version_sig[1] > 0 else 0,
-                    "ignoredArticles": "The El La Los Las Le Les",
+                    "ignoredArticles": IGNORED_ARTICLES_HEADER,
                     "index": indexes,
                 }
             }
@@ -754,7 +756,10 @@ class SubsonicDispatcher:
         if act == "getArtists":
             starred_ar = get_starred_keys(conn, user.id, "artist")
             grouped: Dict[str, List[Dict[str, Any]]] = {}
-            for artist, aid in sorted(self.catalog.artist_name_to_id.items(), key=lambda kv: normalize_search(kv[0])):
+            for artist, aid in sorted(
+                self.catalog.artist_name_to_id.items(),
+                key=lambda kv: (sort_key_ignore_articles(kv[0]), normalize_search(kv[0])),
+            ):
                 albs = self.catalog.artist_albums.get(artist, [])
                 item: Dict[str, Any] = {
                     "id": aid,
@@ -767,7 +772,7 @@ class SubsonicDispatcher:
                 grouped.setdefault(_index_letter(artist), []).append(item)
             indexes = [{"name": k, "artist": grouped[k]} for k in sorted(grouped.keys())]
             return format_subsonic_response(
-                {"artists": {"ignoredArticles": "The El La Los Las Le Les", "index": indexes}},
+                {"artists": {"ignoredArticles": IGNORED_ARTICLES_HEADER, "index": indexes}},
                 fmt=fmt,
                 callback=cb,
             )
@@ -781,7 +786,7 @@ class SubsonicDispatcher:
             starred_al = get_starred_keys(conn, user.id, "album")
             alb_map = self._album_summary_map(conn, starred_al)
             albs = [alb_map[k] for k in self.catalog.artist_albums.get(artist, []) if k in alb_map]
-            albs.sort(key=lambda a: (a.get("year") or 9999, normalize_search(a["name"])))
+            albs.sort(key=lambda a: (a.get("year") or 9999, sort_key_ignore_articles(a["name"]), normalize_search(a["name"])))
             ar_obj: Dict[str, Any] = {
                 "id": aid,
                 "name": artist,
@@ -880,21 +885,21 @@ class SubsonicDispatcher:
                 items = [alb_map[(r["art"].strip(), r["alb"].strip())] for r in freq_rows if (r["art"].strip(), r["alb"].strip()) in alb_map]
             elif ltype == "starred":
                 items = [a for k, a in alb_map.items() if _album_key(k[0], k[1]) in starred_al]
-                items.sort(key=lambda a: normalize_search(a["name"]))
+                items.sort(key=lambda a: (sort_key_ignore_articles(a["name"]), normalize_search(a["name"])))
             elif ltype == "byYear":
                 y1 = self._p_int(params, "fromYear", 1900)
                 y2 = self._p_int(params, "toYear", 2100)
                 lo, hi = (y1, y2) if y1 <= y2 else (y2, y1)
                 items = [a for a in items if a.get("year") and lo <= int(a["year"]) <= hi]
-                items.sort(key=lambda a: (int(a.get("year") or 0), normalize_search(a["name"])), reverse=(y1 > y2))
+                items.sort(key=lambda a: (int(a.get("year") or 0), sort_key_ignore_articles(a["name"]), normalize_search(a["name"])), reverse=(y1 > y2))
             elif ltype == "byGenre":
                 g_target = normalize_search(self._p(params, "genre", ""))
                 items = [a for a in items if normalize_search(a.get("genre", "")) == g_target]
-                items.sort(key=lambda a: normalize_search(a["name"]))
+                items.sort(key=lambda a: (sort_key_ignore_articles(a["name"]), normalize_search(a["name"])))
             elif ltype == "alphabeticalByArtist":
-                items.sort(key=lambda a: (normalize_search(a["artist"]), normalize_search(a["name"])))
+                items.sort(key=lambda a: (sort_key_ignore_articles(a["artist"]), sort_key_ignore_articles(a["name"]), normalize_search(a["artist"]), normalize_search(a["name"])))
             else:  # alphabeticalByName / highest / fallback
-                items.sort(key=lambda a: normalize_search(a["name"]))
+                items.sort(key=lambda a: (sort_key_ignore_articles(a["name"]), normalize_search(a["name"])))
 
             page = items[offset : offset + size]
             wrapper = "albumList2" if act == "getAlbumList2" else "albumList"
@@ -965,7 +970,10 @@ class SubsonicDispatcher:
             # Artists
             matched_ar: List[Dict[str, Any]] = []
             if ar_cnt > 0:
-                for artist, aid in sorted(self.catalog.artist_name_to_id.items(), key=lambda kv: normalize_search(kv[0])):
+                for artist, aid in sorted(
+                    self.catalog.artist_name_to_id.items(),
+                    key=lambda kv: (sort_key_ignore_articles(kv[0]), normalize_search(kv[0])),
+                ):
                     hay = normalize_search(artist)
                     if not tokens or all(tok in hay for tok in tokens):
                         item: Dict[str, Any] = {

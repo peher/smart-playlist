@@ -273,11 +273,35 @@ CREATE TABLE IF NOT EXISTS alexa_speakers (
 """
 
 
+IGNORED_ARTICLES_HEADER = "The El La Los Las Le Les L'"
+_LEADING_ARTICLE_RE = re.compile(
+    r"^(?:(?:the|le|la|les|el|los|las)\s+|l['’]\s*)",
+    re.IGNORECASE,
+)
+
+
 def normalize_search(text: str) -> str:
     """Lowercase and strip accents for forgiving French/Unicode search."""
     decomposed = unicodedata.normalize("NFKD", text or "")
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return stripped.casefold().strip()
+
+
+def sort_key_ignore_articles(text: str) -> str:
+    """Normalize text for navigation sorting/grouping, ignoring leading articles.
+
+    Never modifies the displayed string or returns an empty result when the name
+    is solely an article (e.g. 'La' stays 'la', 'The The' sorts as 'the').
+    """
+    norm = normalize_search(text)
+    if not norm:
+        return ""
+    m = _LEADING_ARTICLE_RE.match(norm)
+    if m:
+        rest = norm[m.end():].strip()
+        if rest:
+            return rest
+    return norm
 
 
 def sanitize_utf8(text: str) -> str:
